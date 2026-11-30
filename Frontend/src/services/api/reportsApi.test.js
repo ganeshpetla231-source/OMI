@@ -70,7 +70,45 @@ describe('reportsApi', () => {
       filename: 'practice report.pdf',
       offline: false,
     });
-    expect(apiClient.get).toHaveBeenCalledWith('/reports/server-report/pdf', { responseType: 'blob' });
+    expect(apiClient.get).toHaveBeenCalledWith('/reports/server-report/download', { responseType: 'blob' });
+  });
+
+  it('uses only contract pagination parameters and filters report summaries locally', async () => {
+    localStorage.setItem(TOKEN_KEY, 'account-token');
+    apiClient.get.mockResolvedValue({
+      data: {
+        items: [
+          {
+            id: 'report-technical',
+            interview: 'interview-technical',
+            title: 'technical Interview - Software Engineer',
+            createdAt: '2026-11-25T10:00:00Z',
+            scores: { total: 80 },
+          },
+          {
+            id: 'report-general',
+            interview: 'interview-general',
+            title: 'general Interview - Any role',
+            createdAt: '2026-11-25T10:00:00Z',
+            scores: { total: 70 },
+          },
+        ],
+        pagination: { page: 1, limit: 100, total: 2, totalPages: 1 },
+      },
+      pagination: { page: 1, limit: 100, total: 2, totalPages: 1 },
+    });
+
+    const result = await reportsApi.list({
+      category: 'technical',
+      from: '2026-11-25',
+      to: '2026-11-25',
+      page: 1,
+      limit: 5,
+    });
+
+    expect(apiClient.get).toHaveBeenCalledWith('/reports', { params: { page: 1, limit: 100 } });
+    expect(result.items).toMatchObject([{ id: 'report-technical', interviewId: 'interview-technical', category: 'technical' }]);
+    expect(result.pagination).toMatchObject({ page: 1, limit: 5, total: 1, totalPages: 1 });
   });
 
   it('caches online report details so they remain available offline', async () => {
@@ -90,23 +128,41 @@ describe('reportsApi', () => {
 
   it('fills missing periods in server progress responses with zero scores', async () => {
     localStorage.setItem(TOKEN_KEY, 'account-token');
+    const now = new Date();
+    const currentPeriod = [
+      now.getFullYear(),
+      String(now.getMonth() + 1).padStart(2, '0'),
+      String(now.getDate()).padStart(2, '0'),
+    ].join('-');
     apiClient.get.mockResolvedValue({
       data: {
-        points: [{
-          date: new Date().toISOString(),
+        period: 'month',
+        data: [{
+          period: currentPeriod,
           averageScore: 73,
-          contentScore: 70,
-          communicationScore: 80,
-          count: 1,
+          interviewCount: 1,
         }],
       },
     });
 
     const result = await reportsApi.progress({ period: 'monthly' });
 
+    expect(apiClient.get).toHaveBeenCalledWith('/reports/progress', { params: { period: 'month' } });
     expect(result.points).toHaveLength(12);
-    expect(result.points.at(-1)).toMatchObject({ total: 73, content: 70, communication: 80, interviews: 1 });
+    expect(result.points.at(-1)).toMatchObject({ total: 73, interviews: 1 });
     expect(result.points.filter((point) => point.interviews === 0)).toHaveLength(11);
+  });
+
+  it('maps report details to their interview ID before deleting the interview', async () => {
+    localStorage.setItem(TOKEN_KEY, 'account-token');
+    apiClient.get.mockResolvedValue({
+      data: { id: 'report-delete', interview: 'interview-delete', title: 'Interview report' },
+    });
+    apiClient.delete.mockResolvedValue({ data: null });
+
+    await reportsApi.remove('report-delete');
+
+    expect(apiClient.delete).toHaveBeenCalledWith('/interviews/interview-delete');
   });
 
   it('falls back to a saved local report when the server is unreachable', async () => {

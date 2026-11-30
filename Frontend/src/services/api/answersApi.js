@@ -11,6 +11,7 @@ import {
 import { GUEST_MODE_KEY } from '../../utils/authStorage';
 import { enqueueSyncOperation } from '../offline/syncQueue';
 import { evaluateAnswer } from '../offline/localScorer';
+import { answerInput, retryAnswerInput } from './requestPayloads';
 
 function isGuest() {
   return localStorage.getItem(GUEST_MODE_KEY) === 'true';
@@ -60,6 +61,13 @@ function localAnswerId(interviewId, questionIndex) {
   return `${interviewId}-answer-${questionIndex}`;
 }
 
+function answerIdForStorage(interviewId, questionIndex, fallbackId) {
+  const index = Number(questionIndex);
+  return Number.isInteger(index) && index >= 0
+    ? localAnswerId(interviewId, index)
+    : fallbackId;
+}
+
 export const answersApi = {
   async submit(interviewId, payload) {
     if (useLocalSource()) {
@@ -84,11 +92,15 @@ export const answersApi = {
     });
 
     try {
-      const response = await apiClient.post(`/interviews/${encodeURIComponent(remoteInterviewId)}/answers`, payload);
+      const response = await apiClient.post(
+        `/interviews/${encodeURIComponent(remoteInterviewId)}/answers`,
+        answerInput(payload),
+      );
       const answer = answerFrom(response);
       const saved = await saveLocalAnswer(interviewId, {
         ...localAnswer,
         ...answer,
+        serverId: answer.id || answer._id || localAnswer.serverId,
         id: localAnswer.id,
         interviewId,
       });
@@ -123,7 +135,8 @@ export const answersApi = {
       const result = answersFrom(response);
       const items = await Promise.all(result.items.map((answer) => saveLocalAnswer(interviewId, {
         ...answer,
-        id: localAnswerId(interviewId, answer.questionIndex),
+        serverId: answer.id || answer._id,
+        id: answerIdForStorage(interviewId, answer.questionIndex, answer.id || answer._id),
         interviewId,
       })));
       return { ...result, items, offline: false };
@@ -135,11 +148,23 @@ export const answersApi = {
 
   async get(interviewId, answerId) {
     if (useLocalSource()) return mockAnswersApi.get(interviewId, answerId);
-    const remoteInterviewId = await getInterviewIdMapping(interviewId) || interviewId;
+    let serverAnswerId = answerId;
     try {
-      const response = await apiClient.get(`/interviews/${encodeURIComponent(remoteInterviewId)}/answers/${encodeURIComponent(answerId)}`);
-      const answer = await saveLocalAnswer(interviewId, { ...answerFrom(response), interviewId });
-      return { answer, offline: false };
+      const localAnswer = await getLocalAnswer(interviewId, answerId);
+      serverAnswerId = localAnswer.serverId || answerId;
+    } catch (error) {
+      if (error?.code !== 'ANSWER_NOT_FOUND') throw error;
+    }
+    try {
+      const response = await apiClient.get(`/answers/${encodeURIComponent(serverAnswerId)}`);
+      const answer = answerFrom(response);
+      const saved = await saveLocalAnswer(interviewId, {
+        ...answer,
+        serverId: answer.id || answer._id || serverAnswerId,
+        id: answerIdForStorage(interviewId, answer.questionIndex, answer.id || answer._id || serverAnswerId),
+        interviewId,
+      });
+      return { answer: saved, offline: false };
     } catch (error) {
       if (!shouldFallback(error)) throw error;
       return { answer: await getLocalAnswer(interviewId, answerId), offline: true };
@@ -150,7 +175,7 @@ export const answersApi = {
     if (useLocalSource()) return mockAnswersApi.evaluate(interviewId);
     const remoteInterviewId = await getInterviewIdMapping(interviewId) || interviewId;
     try {
-      const response = await apiClient.post(`/interviews/${encodeURIComponent(remoteInterviewId)}/evaluate`, {});
+      const response = await apiClient.post(`/interviews/${encodeURIComponent(remoteInterviewId)}/evaluate`);
       return { ...(response.data || {}), offline: false };
     } catch (error) {
       if (!shouldFallback(error)) throw error;
@@ -164,7 +189,6 @@ export const answersApi = {
       if (isOffline() && !isGuest() && !isMockMode()) await queueAnswer(interviewId, result.answer);
       return result;
     }
-    const remoteInterviewId = await getInterviewIdMapping(interviewId) || interviewId;
     let previousAnswer = null;
     try {
       previousAnswer = await getLocalAnswer(interviewId, answerId);
@@ -173,19 +197,26 @@ export const answersApi = {
     }
     try {
       const response = await apiClient.post(
-        `/interviews/${encodeURIComponent(remoteInterviewId)}/answers/${encodeURIComponent(answerId)}/retry`,
-        payload,
+        `/answers/${encodeURIComponent(previousAnswer?.serverId || answerId)}/retry`,
+        retryAnswerInput(payload),
       );
       const responseAnswer = answerFrom(response);
       const answer = await saveLocalAnswer(interviewId, {
         ...previousAnswer,
         ...responseAnswer,
-        id: previousAnswer?.id || localAnswerId(interviewId, payload.questionIndex ?? responseAnswer.questionIndex),
+        serverId: responseAnswer.id || responseAnswer._id || previousAnswer?.serverId || answerId,
+        id: previousAnswer?.id || answerIdForStorage(
+          interviewId,
+          payload.questionIndex ?? responseAnswer.questionIndex,
+          answerId,
+        ),
         interviewId,
       });
       return {
         answer,
-        previousEvaluation: response.data?.previousEvaluation || previousAnswer?.evaluation,
+        previousEvaluation: response.data?.previous?.evaluation
+          || response.data?.previousEvaluation
+          || previousAnswer?.evaluation,
         offline: false,
       };
     } catch (error) {

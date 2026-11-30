@@ -9,16 +9,16 @@ import { useTranslation } from '../context/LanguageContext';
 import { adminApi } from '../services/api/adminApi';
 
 function dashboardModel(data = {}) {
-  const questionsByCategory = data.questionsByCategory || data.categoryCounts || [];
+  const questionsByCategory = data.questionsByCategory || data.categoryCounts || data.byCategory || [];
   const categoryRows = Array.isArray(questionsByCategory)
     ? questionsByCategory
     : Object.entries(questionsByCategory).map(([category, count]) => ({ category, count }));
   const recentUsers = data.recentUsers || data.users?.recent || data.users?.items || [];
   const recentInterviews = data.recentInterviews || data.interviews?.recent || data.interviews?.items || [];
   return {
-    users: Number(data.usersCount ?? data.userCount ?? data.users?.total ?? data.users?.count ?? data.totalUsers ?? 0),
-    interviews: Number(data.interviewsCount ?? data.interviewCount ?? data.interviews?.total ?? data.interviews?.count ?? data.totalInterviews ?? 0),
-    questions: Number(data.questionsCount ?? data.questionCount ?? data.questions?.total ?? data.questions?.count ?? data.totalQuestions ?? 0),
+    users: data.usersCount ?? data.userCount ?? data.users?.total ?? data.users?.count ?? data.totalUsers ?? null,
+    interviews: data.interviewsCount ?? data.interviewCount ?? data.interviews?.total ?? data.interviews?.count ?? data.totalInterviews ?? null,
+    questions: Number(data.active ?? data.questionsCount ?? data.questionCount ?? data.questions?.total ?? data.questions?.count ?? data.totalQuestions ?? 0),
     questionsByCategory: categoryRows,
     recentUsers: Array.isArray(recentUsers) ? recentUsers : [],
     recentInterviews: Array.isArray(recentInterviews) ? recentInterviews : [],
@@ -31,7 +31,7 @@ function MetricCard({ label, value, icon: Icon }) {
       <div className="flex items-center justify-between gap-4">
         <div>
           <p className="text-sm text-muted dark:text-muted-dark">{label}</p>
-          <p className="mt-2 text-3xl font-bold tabular-nums">{value}</p>
+          <p className="mt-2 text-3xl font-bold tabular-nums">{value ?? '—'}</p>
         </div>
         <Icon aria-hidden="true" className="h-7 w-7 text-primary" />
       </div>

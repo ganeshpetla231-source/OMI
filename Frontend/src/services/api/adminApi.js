@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { cacheQuestions, getLocalQuestionById, removeCachedQuestion } from '../offline/localQuestions';
+import { cacheQuestions, removeCachedQuestion } from '../offline/localQuestions';
 import { mockAdminApi } from '../mock/adminApi';
 
 function normalizeQuestion(response) {
@@ -28,22 +28,9 @@ export const realAdminApi = {
     return { question };
   },
   async deleteQuestion(id) {
-    let cachedQuestion = null;
-    try {
-      cachedQuestion = await getLocalQuestionById(id);
-    } catch (error) {
-      if (error.status !== 404) throw error;
-    }
-    const response = await apiClient.delete(`/admin/questions/${encodeURIComponent(id)}`);
-    const result = response.data || {};
-    const question = result.question || result.item;
-    const softDeleted = result.softDeleted === true || result.hardDeleted === false
-      || result.deleted === false || result.type === 'soft';
-    const hardDeleted = result.hardDeleted === true || result.deleted === true || result.type === 'hard';
-    if (question) await cacheQuestions([question]);
-    else if (softDeleted && cachedQuestion) await cacheQuestions([{ ...cachedQuestion, isActive: false }]);
-    else if (hardDeleted) await removeCachedQuestion(id);
-    return result;
+    await apiClient.delete(`/admin/questions/${encodeURIComponent(id)}`);
+    await removeCachedQuestion(id);
+    return { id };
   },
 };
 

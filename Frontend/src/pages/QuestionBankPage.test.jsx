@@ -84,6 +84,21 @@ describe('QuestionBankPage', () => {
     expect(questionsApi.random).toHaveBeenCalledWith(expect.objectContaining({ count: 1 }));
   });
 
+  it('shows the API failure cause when saved questions are used as fallback', async () => {
+    questionsApi.list.mockResolvedValue({
+      items: [question],
+      pagination: { page: 1, limit: 8, total: 1, pages: 1 },
+      offline: true,
+      apiError: new Error('Backend laptop is unreachable.'),
+    });
+
+    renderQuestionBank();
+
+    expect(await screen.findByText(/The API could not be reached/)).toHaveTextContent(
+      'The API could not be reached; showing saved data instead: Backend laptop is unreachable.',
+    );
+  });
+
   it('maps category filters into question requests and forwards them to interview setup', async () => {
     renderQuestionBank();
     await screen.findByText(question.text);

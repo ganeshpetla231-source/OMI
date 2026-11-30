@@ -46,6 +46,19 @@ describe('local question cache', () => {
     expect(await getLocalCategories()).toEqual(['coding', 'communication', 'general', 'hr', 'technical']);
   });
 
+  it('provides local communication practice questions for each drill', async () => {
+    const { listLocalQuestions } = await import('./localQuestions');
+    const result = await listLocalQuestions({ category: 'communication', language: 'en', page: 1, limit: 100 });
+    const tags = result.items.flatMap((question) => question.tags);
+
+    expect(tags).toEqual(expect.arrayContaining([
+      'practice:intro',
+      'practice:star',
+      'practice:filler',
+      'practice:pace',
+    ]));
+  });
+
   it('uses seeded categories and roles when cached taxonomy lists are empty', async () => {
     const {
       cacheQuestionOptions,

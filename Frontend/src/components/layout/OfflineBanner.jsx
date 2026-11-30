@@ -4,7 +4,7 @@ import { useOffline } from '../../hooks/useOffline';
 import { Button } from '../ui/Button';
 
 export function OfflineBanner() {
-  const { isOnline, isServerReachable, pendingCount, failedCount, syncing, storageWarning, syncNow } = useOffline();
+  const { isOnline, isServerReachable, serverError, pendingCount, failedCount, syncing, storageWarning, syncNow } = useOffline();
   const { t } = useTranslation();
   const message = !isOnline
     ? t('offline.offline')
@@ -19,6 +19,7 @@ export function OfflineBanner() {
     <div role="status" className="flex flex-wrap items-center justify-center gap-2 bg-warning-light px-4 py-2 text-center text-sm font-medium text-warning dark:bg-amber-950 dark:text-amber-200">
       <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
       {message && <span>{message}</span>}
+      {isOnline && !isServerReachable && serverError && <span>{serverError}</span>}
       {storageWarning && <span>{storageWarning}</span>}
       {pendingCount > 0 && isServerReachable && (
         <Button

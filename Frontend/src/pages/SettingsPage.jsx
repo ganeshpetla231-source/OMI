@@ -42,11 +42,11 @@ function formatBytes(bytes, t) {
 }
 
 async function listAllPages(list) {
-  const first = await list({ page: 1, limit: 500 });
+  const first = await list({ page: 1, limit: 100 });
   const items = [...(first.items || [])];
   const pages = Math.min(1000, Number(first.pagination?.pages) || 1);
   for (let page = 2; page <= pages; page += 1) {
-    const response = await list({ page, limit: 500 });
+    const response = await list({ page, limit: 100 });
     items.push(...(response.items || []));
   }
   return items;
@@ -230,10 +230,10 @@ export default function SettingsPage() {
         questionsApi.getRoles({}),
         questionsApi.getSkills({}),
       ]);
-      const first = await questionsApi.list({ page: 1, limit: 500 });
+      const first = await questionsApi.list({ page: 1, limit: 100 });
       const pages = Math.min(1000, Number(first.pagination?.pages) || 1);
       for (let page = 2; page <= pages; page += 1) {
-        await questionsApi.list({ page, limit: 500 });
+        await questionsApi.list({ page, limit: 100 });
       }
       setFeedback(t('settings.questionsDownloaded'));
     } catch (error) {

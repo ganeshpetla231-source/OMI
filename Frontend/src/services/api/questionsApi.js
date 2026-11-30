@@ -13,6 +13,7 @@ import {
 } from '../offline/localQuestions';
 import { GUEST_MODE_KEY } from '../../utils/authStorage';
 import { generateQuestionsFromNote, generateQuestionsFromResume } from '../offline/notesProcessor';
+import { normalizePagination } from './pagination';
 
 function listParams(filters = {}) {
   const params = {};
@@ -22,8 +23,6 @@ function listParams(filters = {}) {
   });
   const jobRole = filters.jobRole || filters.role;
   if (jobRole) params.jobRole = jobRole;
-  if (filters.isActive !== undefined) params.isActive = filters.isActive;
-  if (filters.includeInactive) params.includeInactive = true;
   return params;
 }
 
@@ -39,12 +38,12 @@ function itemsFrom(payload, keys = ['items', 'questions', 'results', 'generated'
 function normalizeListResponse(response) {
   const payload = response.data;
   const items = itemsFrom(payload);
-  const pagination = response.pagination || payload?.pagination || {
+  const pagination = normalizePagination(response.pagination || payload?.pagination, {
     page: 1,
     limit: items.length,
     total: items.length,
     pages: items.length ? 1 : 0,
-  };
+  });
   return { items, pagination, offline: false };
 }
 
@@ -58,7 +57,7 @@ async function useRealOrFallback(request, localFallback) {
     return await request();
   } catch (error) {
     if (error.code !== 'NETWORK_ERROR' && !(error.status >= 500)) throw error;
-    return localFallback();
+    return { ...(await localFallback()), apiError: error };
   }
 }
 

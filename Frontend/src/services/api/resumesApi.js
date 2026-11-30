@@ -86,7 +86,7 @@ export const realResumesApi = {
   async upload(file, onProgress) {
     assertResumeAccess();
     const formData = new FormData();
-    formData.append('file', file);
+    formData.append('resume', file);
     const response = await apiClient.post('/resumes', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress(event) {

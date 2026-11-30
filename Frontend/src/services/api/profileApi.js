@@ -58,7 +58,7 @@ export const realProfileApi = {
     return profile;
   },
   async updateSkills(skills) {
-    const profile = profileFrom(await apiClient.put('/profile/skills', { skills }));
+    const profile = profileFrom(await apiClient.put('/profile', { skills }));
     await saveLocalProfile(profile);
     return profile;
   },

@@ -113,6 +113,35 @@ describe('DashboardPage', () => {
     });
   });
 
+  it('renders the backend contract stats and activity shapes without false zeros', async () => {
+    resolveResources({
+      stats: {
+        completedInterviews: 3,
+        totalInterviews: 3,
+        averageScore: 70,
+        practiceHours: null,
+        bestScore: null,
+      },
+      activity: [{ id: 'server-activity', title: 'Communication Interview', score: 75 }],
+      skills: {
+        strong: [{ skill: 'Communication', averageScore: 82 }],
+        weak: [{ skill: 'System design', averageScore: 55 }],
+      },
+      recommendations: [{ skill: 'Communication', recommendation: 'Practice the STAR format.' }],
+    });
+
+    renderDashboard();
+
+    expect(await screen.findByText('Communication Interview')).toBeInTheDocument();
+    expect(screen.getByText('75%')).toBeInTheDocument();
+    expect(screen.getAllByText('Communication').length).toBeGreaterThan(0);
+    expect(screen.getByText('Practice the STAR format.')).toBeInTheDocument();
+    expect(screen.getByText('—')).toBeInTheDocument();
+    expect(screen.getByText('—%')).toBeInTheDocument();
+    expect(screen.getByText('Technical: —')).toBeInTheDocument();
+    expect(screen.getByText('Communication: —')).toBeInTheDocument();
+  });
+
   it('shows a quick action that navigates to the implemented question bank', async () => {
     renderDashboard();
 

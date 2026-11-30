@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from './client';
 import { answersApi } from './answersApi';
-import { getInterviewSnapshot, saveLocalAnswer } from '../offline/localInterviewStore';
+import { getInterviewSnapshot, getLocalAnswer, saveLocalAnswer } from '../offline/localInterviewStore';
 import { enqueueSyncOperation } from '../offline/syncQueue';
 
 vi.mock('./client', () => ({
@@ -71,7 +71,13 @@ describe('answersApi', () => {
       offline: true,
       queued: true,
     });
-    expect(apiClient.post).toHaveBeenCalledWith('/interviews/remote-1/answers', payload);
+    expect(apiClient.post).toHaveBeenCalledWith('/interviews/remote-1/answers', {
+      questionId: payload.questionId,
+      answerText: payload.answerText,
+      status: payload.status,
+      source: payload.source,
+      timeTakenSeconds: payload.timeTakenSeconds,
+    });
     expect(saveLocalAnswer).toHaveBeenCalledWith('remote-1', expect.objectContaining({ answerText: payload.answerText }));
     expect(enqueueSyncOperation).toHaveBeenCalledWith('answers.submit', expect.objectContaining({
       localId: 'remote-1',
@@ -89,5 +95,44 @@ describe('answersApi', () => {
       status: 'answered',
     })).rejects.toMatchObject({ status: 400 });
     expect(enqueueSyncOperation).not.toHaveBeenCalled();
+  });
+
+  it('retries through the contract answer route and sends only answer fields', async () => {
+    getLocalAnswer.mockResolvedValue({
+      id: 'remote-1-answer-0',
+      serverId: 'answer-server-id',
+      questionIndex: 0,
+      evaluation: { score: 40 },
+    });
+    apiClient.post.mockResolvedValue({
+      data: {
+        answer: { id: 'answer-retry-id', questionIndex: 0, answerText: 'A better answer' },
+        previous: { evaluation: { score: 40 } },
+      },
+    });
+
+    const result = await answersApi.retry('remote-1', 'remote-1-answer-0', {
+      questionId: 'question-1',
+      questionIndex: 0,
+      answerText: 'A better answer',
+      status: 'answered',
+      source: 'text',
+      internalFlag: true,
+    });
+
+    expect(apiClient.post).toHaveBeenCalledWith('/answers/answer-server-id/retry', {
+      answerText: 'A better answer',
+      status: 'answered',
+      source: 'text',
+    });
+    expect(result).toMatchObject({ answer: { answerText: 'A better answer' }, offline: false });
+  });
+
+  it('evaluates an interview without sending a request body', async () => {
+    apiClient.post.mockResolvedValue({ data: { totalScore: 80 } });
+
+    await answersApi.evaluate('remote-1');
+
+    expect(apiClient.post).toHaveBeenCalledWith('/interviews/remote-1/evaluate');
   });
 });

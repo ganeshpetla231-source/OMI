@@ -2,7 +2,7 @@ import seedQuestions from '../../assets/seed/questions.en.json';
 import { deleteRecord, getAllRecords, getRecord, putRecord } from './db';
 import { chooseRandomQuestions, filterQuestions, paginateQuestions, uniqueQuestionValues } from '../../utils/questionData';
 
-const SEED_VERSION = 3;
+const SEED_VERSION = 4;
 
 let initializationPromise;
 

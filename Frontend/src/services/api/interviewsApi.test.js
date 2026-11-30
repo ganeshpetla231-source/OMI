@@ -58,7 +58,7 @@ describe('interviewsApi', () => {
       items: [{ id: 'remote-1' }],
       pagination: { total: 1 },
     });
-    await expect(interviewsApi.update('remote-1', { currentIndex: 2 })).resolves.toMatchObject({ currentIndex: 2 });
+    await expect(interviewsApi.update('remote-1', { currentIndex: 2, status: 'completed' })).resolves.toMatchObject({ currentIndex: 2 });
     expect(apiClient.get).toHaveBeenCalledWith('/interviews', { params: { page: 1, limit: 10 } });
     expect(apiClient.put).toHaveBeenCalledWith('/interviews/remote-1', { currentIndex: 2 });
   });
@@ -68,11 +68,11 @@ describe('interviewsApi', () => {
       .mockResolvedValueOnce({ data: { interview: { id: 'remote-1', status: 'paused' } } })
       .mockResolvedValueOnce({ data: { interview: { id: 'remote-1', status: 'completed' } } });
 
-    await interviewsApi.pause('remote-1', { elapsedSeconds: 32 });
-    await interviewsApi.complete('remote-1', { elapsedSeconds: 60 });
+    await interviewsApi.pause('remote-1', { elapsedSeconds: 32, status: 'paused' });
+    await interviewsApi.complete('remote-1', { elapsedSeconds: 60, status: 'completed' });
 
     expect(apiClient.post).toHaveBeenNthCalledWith(1, '/interviews/remote-1/pause', { elapsedSeconds: 32 });
-    expect(apiClient.post).toHaveBeenNthCalledWith(2, '/interviews/remote-1/complete', { elapsedSeconds: 60 });
+    expect(apiClient.post).toHaveBeenNthCalledWith(2, '/interviews/remote-1/complete', {});
   });
 
   it('does not send the local-only preferred question hint to the server', async () => {
@@ -80,13 +80,13 @@ describe('interviewsApi', () => {
 
     await interviewsApi.create({
       category: 'communication',
-      questionCount: 1,
+      questionCount: 5,
       preferredQuestionId: 'seed-communication-star-01',
     });
 
     expect(apiClient.post).toHaveBeenCalledWith('/interviews', expect.objectContaining({
       category: 'communication',
-      questionCount: 1,
+      questionCount: 5,
     }));
     expect(apiClient.post.mock.calls[0][1]).not.toHaveProperty('preferredQuestionId');
   });

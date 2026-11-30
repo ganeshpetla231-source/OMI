@@ -37,14 +37,25 @@ describe('offline sync queue', () => {
         calls.push('create');
         const body = await request.json();
         expect(body.clientId).toBe('client-1');
+        expect(body).toEqual({
+          duration: 5,
+          questionCount: 5,
+          category: 'communication',
+          difficulty: 'beginner',
+          language: 'en',
+          mode: 'text',
+          style: 'friendly',
+          clientId: 'client-1',
+        });
         return HttpResponse.json({ success: true, data: { interview: { id: 'server-1', status: 'draft' } } });
       }),
       http.post('/api/interviews/server-1/start', () => {
         calls.push('start');
         return HttpResponse.json({ success: true, data: { interview: { id: 'server-1', status: 'in_progress' } } });
       }),
-      http.post('/api/interviews/server-1/answers', () => {
+      http.post('/api/interviews/server-1/answers', async ({ request }) => {
         calls.push('answer');
+        expect(await request.json()).toEqual({ answers: [{ answerText: 'An answer' }] });
         return HttpResponse.json({ success: true, data: { answers: [] } });
       }),
       http.post('/api/interviews/server-1/complete', () => {
@@ -62,6 +73,13 @@ describe('offline sync queue', () => {
     const localInterview = {
       id: 'local_interview-1',
       clientId: 'client-1',
+      duration: 5,
+      questionCount: 5,
+      category: 'communication',
+      difficulty: 'beginner',
+      language: 'en',
+      mode: 'text',
+      style: 'friendly',
       status: 'draft',
       questions: [{ questionId: 'q1', text: 'Question one' }],
     };

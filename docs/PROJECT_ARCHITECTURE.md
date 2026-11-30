@@ -1,6 +1,6 @@
 # Project architecture
 
-TalkReady is a React 18 single-page application built with Vite. Its frontend is in `Frontend/src`; `00_SHARED_API_CONTRACT.md` is the proposed API contract for a separately deployed backend.
+OMI is a React 18 single-page application built with Vite. Its frontend is in `Frontend/src`; `00_SHARED_API_CONTRACT.md` is the proposed API contract for a separately deployed backend.
 
 ## Application flow
 

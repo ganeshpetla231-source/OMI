@@ -15,7 +15,7 @@ async function seedAdmin() {
   }
 
   admin = await User.create({
-    name: "TalkReady Admin",
+    name: "OMI Admin",
     email: env.adminEmail.toLowerCase().trim(),
     passwordHash: await bcrypt.hash(env.adminPassword, 11),
     role: "admin"

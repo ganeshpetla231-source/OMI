@@ -69,6 +69,26 @@ async function startInterview(token) {
 }
 
 describe("Phase 5 answers and evaluation", () => {
+  test("accepts a single answer through the interview-scoped route", async () => {
+    const token = await register("Answer Route");
+    const { interview } = await startInterview(token);
+    const snapshot = interview.questions[0];
+
+    const response = await request(app)
+      .post(`/api/interviews/${interview.id}/answers`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({
+        questionId: snapshot.questionId,
+        answerText: "Polymorphism, inheritance, encapsulation, and abstraction.",
+        status: "answered",
+        source: "text",
+        timeTakenSeconds: 30
+      });
+
+    expect(response.status).toBe(201);
+    expect(response.body.data.evaluation.score).toBeGreaterThanOrEqual(0);
+  });
+
   test("single submit is deterministic and upserts without duplicates", async () => {
     const token = await register("Answer One");
     const { interview } = await startInterview(token);

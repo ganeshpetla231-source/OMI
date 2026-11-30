@@ -1,4 +1,4 @@
-# TalkReady Database Schema
+# OMI Database Schema
 
 MongoDB is accessed through Mongoose. ObjectId relationships use refs and explicit owner fields.
 

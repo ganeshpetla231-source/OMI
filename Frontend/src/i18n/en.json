@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "TalkReady",
+    "name": "OMI",
     "tagline": "Practice with purpose. Interview with confidence."
   },
   "nav": {
@@ -472,8 +472,8 @@
     "microphoneHelpButton": "Microphone help",
     "microphoneHelpTitle": "Enable microphone access",
     "microphoneHelp": "If access was denied, open this site’s permissions from the browser address bar or site settings, allow the microphone, then try again.",
-    "microphonePrivacyDetails": "Your voice is not saved by TalkReady. Your browser’s speech service may process it. You can type or edit your answer at any time.",
-    "voicePrivacy": "Your voice is not saved by TalkReady. Your browser’s speech service may process it.",
+    "microphonePrivacyDetails": "Your voice is not saved by OMI. Your browser’s speech service may process it. You can type or edit your answer at any time.",
+    "voicePrivacy": "Your voice is not saved by OMI. Your browser’s speech service may process it.",
     "recording": "Listening… your transcript will appear below.",
     "voiceReady": "Ready to record. The question is shown above.",
     "waitingForSpeech": "The question is being spoken. You can read it above while you wait.",
@@ -738,7 +738,7 @@
     "leaveWithoutSaving": "Leave without saving"
   },
   "settings": {
-    "eyebrow": "Make TalkReady yours",
+    "eyebrow": "Make OMI yours",
     "title": "Settings",
     "description": "Manage language, interview defaults, offline storage, and your data.",
     "loading": "Loading settings",
@@ -766,7 +766,7 @@
     "savePreferences": "Save interview preferences",
     "categoriesUnavailable": "Categories could not be loaded.",
     "offlineTitle": "Offline",
-    "offlineDescription": "Choose how TalkReady stores and synchronizes practice data on this device.",
+    "offlineDescription": "Choose how OMI stores and synchronizes practice data on this device.",
     "autoSync": "Automatically sync when the server is available",
     "pendingItems": "{count} items waiting to sync",
     "lastSync": "Last successful sync: {time}",
@@ -788,14 +788,14 @@
     "clearCacheConfirm": "Clear cached questions",
     "cacheCleared": "Cached question data was cleared.",
     "accountTitle": "Account",
-    "accountDescription": "Manage your password or sign out of TalkReady.",
+    "accountDescription": "Manage your password or sign out of OMI.",
     "guestAccountDescription": "Guest data stays on this device. Sign in to manage an account.",
     "privacyTitle": "Data and privacy",
     "privacyDescription": "Your practice data is stored in this browser on this device. If you have an account, it is synced to the server when connected. Voice audio is not stored.",
     "exportData": "Export my data as JSON",
     "exportSuccess": "Your data export was downloaded.",
     "deleteData": "Delete all data",
-    "deleteDataTitle": "Delete your TalkReady data?",
+    "deleteDataTitle": "Delete your OMI data?",
     "deleteDataDescription": "This removes your saved interviews, reports, notes, resumes, settings, and cached questions from this device and requests server data deletion for your account.",
     "dataDeleteAccountKept": "Your account remains active. This does not delete your account.",
     "dataDeleteOnlineOnly": "Connect to the internet before deleting your account data.",
@@ -804,7 +804,7 @@
     "dataDeleted": "Your data was deleted. Your account is still active.",
     "deleteAccount": "Delete account",
     "deleteAccountTitle": "Permanently delete your account?",
-    "deleteAccountDescription": "This permanently deletes your account and its server data, then clears TalkReady data from this device. This cannot be undone.",
+    "deleteAccountDescription": "This permanently deletes your account and its server data, then clears OMI data from this device. This cannot be undone.",
     "accountPassword": "Confirm with your password",
     "deleteAccountConfirm": "Permanently delete account",
     "accountDeleteOnlineOnly": "Connect to the internet before deleting your account."
@@ -842,7 +842,7 @@
     "unknown": "Unknown",
     "untitledInterview": "Untitled interview",
     "questionsTitle": "Question management",
-    "questionsDescription": "Create, review, and maintain questions used throughout TalkReady.",
+    "questionsDescription": "Create, review, and maintain questions used throughout OMI.",
     "createQuestion": "Add question",
     "createQuestionTitle": "Create a question",
     "editQuestionTitle": "Edit question",
@@ -930,7 +930,7 @@
     }
   },
   "auth": {
-    "loginTitle": "Sign in to TalkReady",
+    "loginTitle": "Sign in to OMI",
     "registerTitle": "Create your account",
     "name": "Full name",
     "email": "Email address",
@@ -941,7 +941,7 @@
     "signIn": "Sign in",
     "createAccount": "Create account",
     "continueAsGuest": "Continue as guest",
-    "noAccount": "New to TalkReady?",
+    "noAccount": "New to OMI?",
     "hasAccount": "Already have an account?",
     "passwordHint": "Use at least 8 characters with a letter and a number.",
     "passwordStrength": {

@@ -12,7 +12,7 @@ for (const name of required) {
 
 const env = Object.freeze({
   port: Number(process.env.PORT || 5000),
-  mongodbUri: process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/talkready-test",
+  mongodbUri: process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/omi-test",
   jwtSecret: process.env.JWT_SECRET || "phase-zero-test-secret-not-for-production",
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
   clientUrl: process.env.CLIENT_URL || "http://localhost:5173",

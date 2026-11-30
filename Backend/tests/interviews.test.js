@@ -69,6 +69,21 @@ async function createInterview(token, overrides = {}) {
 }
 
 describe("Phase 4 interview lifecycle", () => {
+  test("accepts the shared contract difficulty and mode values", async () => {
+    await createBankQuestion();
+    const { token } = await register("Contract Interview");
+
+    const response = await createInterview(token, {
+      difficulty: "beginner",
+      mode: "text",
+      clientId: "contract-client-1",
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body.data.difficulty).toBe("beginner");
+    expect(response.body.data.mode).toBe("text");
+  });
+
   test("create validates setup and idempotently returns clientId record", async () => {
     await createBankQuestion();
     const { token } = await register("Interview One");

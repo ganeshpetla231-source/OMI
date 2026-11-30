@@ -1,4 +1,4 @@
-# TalkReady – FRONTEND Phased Prompts (React + Vite + Tailwind)
+# OMI – FRONTEND Phased Prompts (React + Vite + Tailwind)
 
 For the frontend developer. Use these prompts one phase at a time with your AI coding assistant. Always attach `00_SHARED_API_CONTRACT.md` together with each prompt.
 
@@ -11,7 +11,7 @@ For the frontend developer. Use these prompts one phase at a time with your AI c
 3. After each phase the assistant must stop, report, and wait. Run the app and click through the phase yourself before moving on.
 4. The frontend works with a **mock API first**, then switches to the real backend with one environment variable. So you do not have to wait for the backend developer.
 
-Note: there is no existing code (no GitHub repository yet). This is a fresh project. The frontend lives in the `frontend/` folder of the `TalkReady` repository.
+Note: there is no existing code (no GitHub repository yet). This is a fresh project. The frontend lives in the `frontend/` folder of the `OMI` repository.
 
 ---
 
@@ -20,7 +20,7 @@ Note: there is no existing code (no GitHub repository yet). This is a fresh proj
 ```
 You are a Senior React Frontend Engineer and UI/UX Designer.
 
-PROJECT: TalkReady – an offline-first mock interview web application for students and job seekers (HR, Technical, General, Communication and Coding interviews; text and voice answers; instant feedback; reports; notes; resume; progress tracking). You are building ONLY the FRONTEND. A different developer builds the Express/MongoDB backend. You must follow the attached API contract (00_SHARED_API_CONTRACT.md) EXACTLY: same paths, field names, enums and response shapes.
+PROJECT: OMI – an offline-first mock interview web application for students and job seekers (HR, Technical, General, Communication and Coding interviews; text and voice answers; instant feedback; reports; notes; resume; progress tracking). You are building ONLY the FRONTEND. A different developer builds the Express/MongoDB backend. You must follow the attached API contract (00_SHARED_API_CONTRACT.md) EXACTLY: same paths, field names, enums and response shapes.
 
 TECH STACK (do not add other major libraries without telling me why):
 - React 18 + Vite + JavaScript (no TypeScript)
@@ -327,7 +327,7 @@ Tasks:
 3. Capability detection util: supportsSpeechRecognition, supportsSpeechSynthesis, isOnline. In the setup wizard and readiness check show exactly what will work: "Voice answers need internet in this browser. You are offline – use Text mode." Voice mode option is disabled (with explanation) when not supported.
 4. Voice UI in InterviewPage: big mic button (start/stop with clear recording state, pulsing indicator with reduced-motion support), live transcript, editable transcript box, "Retry recording" (clears the transcript), "Repeat question" (re-speak), Pause/Resume, Skip, Hint (via command buttons – voice commands optional: "repeat", "skip", "pause", "hint", only if recognition is reliable; otherwise buttons only).
 5. Voice metrics (utils/voiceMetrics.js): words per minute from transcript word count ÷ speaking duration, filler-word counts (um, uh, like, actually, basically, you know, so), pause count and longest pause (from timestamps of result events/silence gaps), voice activity timing. Send as voiceMetrics with the answer (source "voice"); the scorers (local and server) use them.
-6. Microphone permission handled only when needed (on first Start/readiness test), with a "How to enable the microphone" help dialog. No audio recording is stored; show a short privacy note ("Your voice is not saved by TalkReady. Your browser's speech service may process it.").
+6. Microphone permission handled only when needed (on first Start/readiness test), with a "How to enable the microphone" help dialog. No audio recording is stored; show a short privacy note ("Your voice is not saved by OMI. Your browser's speech service may process it.").
 7. Fallbacks: any error during voice → show the message, keep the transcript so far, allow typing in the same box, never lose the answer.
 8. Tests: capability detection, error mapping, metrics calculation (fixed transcripts and timestamps), echo-prevention order (speak → then listen), typed fallback keeps text. Mock the Web Speech API in tests.
 

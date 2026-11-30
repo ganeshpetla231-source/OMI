@@ -1,8 +1,8 @@
 {
-  "name": "talkready-backend",
+  "name": "omi-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "TalkReady REST API",
+  "description": "OMI REST API",
   "main": "server.js",
   "scripts": {
     "dev": "nodemon server.js",

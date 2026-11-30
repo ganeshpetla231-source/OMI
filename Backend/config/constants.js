@@ -1,8 +1,8 @@
 const CONSTANTS = Object.freeze({
   ROLES: ["student", "admin"],
   CATEGORIES: ["hr", "technical", "general", "communication", "coding"],
-  DIFFICULTIES: ["easy", "medium", "hard"],
-  INTERVIEW_MODES: ["practice", "mock", "assessment"],
+  DIFFICULTIES: ["beginner", "intermediate", "advanced", "easy", "medium", "hard"],
+  INTERVIEW_MODES: ["text", "voice", "practice", "mock", "assessment"],
   INTERVIEW_STYLES: ["standard", "rapid-fire", "strict", "friendly"],
   INTERVIEW_STATUSES: ["draft", "in_progress", "paused", "completed"],
   LANGUAGES: ["en", "te", "hi"],

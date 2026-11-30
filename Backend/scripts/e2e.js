@@ -3,7 +3,7 @@ const mongoose = require("mongoose");
 const { MongoMemoryServer } = require("mongodb-memory-server");
 process.env.NODE_ENV = "test";
 process.env.JWT_SECRET = "e2e-test-secret";
-process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/talkready-e2e";
+process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/omi-e2e";
 const app = require("../app");
 const { seedData } = require("../seeders/index");
 

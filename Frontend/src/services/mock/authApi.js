@@ -13,7 +13,7 @@ function readUsers() {
     if (!Array.isArray(users)) throw new Error('Expected an array of mock users.');
     return users;
   } catch {
-    throw createApiError('Saved mock account data is invalid. Clear this browser’s TalkReady data and try again.', 500, [], 'MOCK_STORAGE_ERROR');
+    throw createApiError('Saved mock account data is invalid. Clear this browser’s OMI data and try again.', 500, [], 'MOCK_STORAGE_ERROR');
   }
 }
 

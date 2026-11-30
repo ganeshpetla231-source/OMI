@@ -118,7 +118,7 @@ describe('SettingsPage', () => {
   it('requires the exact DELETE text before clearing data', async () => {
     renderSettings();
     fireEvent.click(await screen.findByRole('button', { name: 'Delete all data' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Delete your TalkReady data?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Delete your OMI data?' });
     const confirmButton = within(dialog).getByRole('button', { name: 'Delete all data' });
     expect(confirmButton).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), { target: { value: 'delete' } });
@@ -129,7 +129,7 @@ describe('SettingsPage', () => {
     expect(confirmButton).toBeEnabled();
     fireEvent.click(confirmButton);
     await waitFor(() => expect(settingsApi.deleteData).toHaveBeenCalledOnce());
-    expect(screen.queryByRole('dialog', { name: 'Delete your TalkReady data?' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Delete your OMI data?' })).not.toBeInTheDocument();
   });
 
   it('saves interview defaults to settings and profile preferences', async () => {

@@ -10,7 +10,8 @@
     "test": "jest --runInBand",
     "test:coverage": "jest --runInBand --coverage",
     "e2e": "node scripts/e2e.js",
-    "seed": "node seeders/index.js"
+    "seed": "node seeders/index.js",
+    "seed:questions": "node seeders/questions.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",

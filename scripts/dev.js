@@ -2,10 +2,11 @@ const { spawn } = require("node:child_process");
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
+const backend = path.join(root, "Backend");
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const processes = [
-  spawn(npm, ["--prefix", "Backend", "run", "dev"], {
-    cwd: root,
+  spawn(npm, ["run", "dev"], {
+    cwd: backend,
     stdio: "inherit",
     shell: process.platform === "win32",
     env: {

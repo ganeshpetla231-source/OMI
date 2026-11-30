@@ -46,6 +46,21 @@ describe('local question cache', () => {
     expect(await getLocalCategories()).toEqual(['coding', 'communication', 'general', 'hr', 'technical']);
   });
 
+  it('uses seeded categories and roles when cached taxonomy lists are empty', async () => {
+    const {
+      cacheQuestionOptions,
+      getLocalCategories,
+      getLocalRoles,
+      initializeQuestionCache,
+    } = await import('./localQuestions');
+    await initializeQuestionCache();
+    await cacheQuestionOptions('categories', []);
+    await cacheQuestionOptions('roles:technical', []);
+
+    expect(await getLocalCategories()).toEqual(['coding', 'communication', 'general', 'hr', 'technical']);
+    expect(await getLocalRoles('technical')).toEqual(['Frontend Developer', 'Software Engineer']);
+  });
+
   it('persists questions received from successful requests for later offline reads', async () => {
     const { cacheQuestions, getLocalQuestionById } = await import('./localQuestions');
     const question = { ...seedQuestions[0], id: 'api-cached-question', text: 'Cached question from network' };

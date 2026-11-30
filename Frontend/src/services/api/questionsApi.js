@@ -80,6 +80,7 @@ export const realQuestionsApi = {
   async getCategories() {
     const response = await apiClient.get('/questions/categories');
     const items = itemsFrom(response.data, ['items', 'categories', 'results']);
+    if (!items.length) return { items: await getLocalCategories(), offline: true };
     await cacheQuestionOptions('categories', items);
     return { items, offline: false };
   },
@@ -87,6 +88,7 @@ export const realQuestionsApi = {
   async getRoles(filters = {}) {
     const response = await apiClient.get('/questions/roles', { params: filters.category ? { category: filters.category } : {} });
     const items = itemsFrom(response.data, ['items', 'roles', 'results']);
+    if (!items.length) return { items: await getLocalRoles(filters.category), offline: true };
     await cacheQuestionOptions(filters.category ? `roles:${filters.category}` : 'roles', items);
     return { items, offline: false };
   },

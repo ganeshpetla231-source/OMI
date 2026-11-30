@@ -84,6 +84,19 @@ describe('questionsApi', () => {
     });
   });
 
+  it('uses seeded categories and job roles when the server taxonomy is empty', async () => {
+    apiClient.get.mockResolvedValue({ data: { items: [] } });
+
+    await expect(questionsApi.getCategories()).resolves.toMatchObject({
+      items: ['coding'],
+      offline: true,
+    });
+    await expect(questionsApi.getRoles({ category: 'coding' })).resolves.toMatchObject({
+      items: ['Backend Developer'],
+      offline: true,
+    });
+  });
+
   it('uses the local random-question selector while offline', async () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
 

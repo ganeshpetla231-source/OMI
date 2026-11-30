@@ -59,7 +59,7 @@ export async function cacheQuestionOptions(key, items) {
 async function readQuestionOptions(key, field) {
   const questions = await getQuestionsStore();
   const saved = await getRecord('meta', key);
-  if (saved?.items) return saved.items;
+  if (saved?.items?.length) return saved.items;
   return uniqueQuestionValues(questions, field);
 }
 
@@ -95,7 +95,7 @@ export async function getLocalCategories() {
 export async function getLocalRoles(category) {
   if (category) {
     const cached = await getRecord('meta', `roles:${category}`);
-    if (cached?.items) return cached.items;
+    if (cached?.items?.length) return cached.items;
   }
   const roles = await readQuestionOptions('roles', 'jobRole');
   if (!category) return roles;
@@ -105,7 +105,7 @@ export async function getLocalRoles(category) {
 
 export async function getLocalSkills({ category, jobRole } = {}) {
   const cached = await getRecord('meta', `skills:${category || '*'}:${jobRole || '*'}`);
-  if (cached?.items) return cached.items;
+  if (cached?.items?.length) return cached.items;
   const skills = await readQuestionOptions('skills', 'skill');
   if (!category && !jobRole) return skills;
   const questions = await listLocalQuestions({ category, jobRole, limit: Number.MAX_SAFE_INTEGER });

@@ -90,7 +90,7 @@ export default function ReportHistoryPage() {
       content: t('reports.csvContent'),
       communication: t('reports.csvCommunication'),
     });
-    saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'talkready-reports.csv');
+    saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'omi-reports.csv');
   };
 
   const confirmDelete = async () => {

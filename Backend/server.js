@@ -8,7 +8,7 @@ let server;
 async function start() {
   await connectDatabase(env.mongodbUri);
   server = app.listen(env.port, () => {
-    logger.info(`TalkReady API listening on port ${env.port}`);
+    logger.info(`OMI API listening on port ${env.port}`);
   });
 }
 

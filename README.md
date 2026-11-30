@@ -1,6 +1,16 @@
-# TalkReady
+# OMI
 
-TalkReady is an offline-first mock interview practice application.
+OMI is an offline-first mock interview practice application.
+
+## Run the project
+
+From the repository root:
+
+```powershell
+npm run dev
+```
+
+This starts both the backend API on port `5000` and the frontend on Vite's default port `5173`.
 
 Students can organize study notes and use them to generate offline practice questions. Resume upload and server-side extraction are available to signed-in users while online.
 

@@ -1,4 +1,4 @@
-# TalkReady API Contract
+# OMI API Contract
 
 Base URL: `{{baseUrl}}/api`
 Authentication: `Authorization: Bearer {{token}}`

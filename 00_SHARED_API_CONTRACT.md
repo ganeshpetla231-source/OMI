@@ -1,4 +1,4 @@
-# TalkReady Shared API Contract (Proposed Draft)
+# OMI Shared API Contract (Proposed Draft)
 
 > **Status: proposed draft.** This contract is being established from the frontend and backend phase prompts because no prior contract file was supplied. It makes the prompt's explicit requirements concrete; any item labeled "draft" is an agreed proposal for this project and should be reviewed before backend endpoints are implemented.
 

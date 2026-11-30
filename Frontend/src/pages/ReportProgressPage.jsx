@@ -36,7 +36,7 @@ export default function ReportProgressPage() {
       content: t('reports.csvContent'),
       communication: t('reports.csvCommunication'),
     });
-    saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'talkready-progress.csv');
+    saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'omi-progress.csv');
   };
 
   return (

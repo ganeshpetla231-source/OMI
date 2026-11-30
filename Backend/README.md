@@ -1,4 +1,4 @@
-# TalkReady Backend
+# OMI Backend
 
 ## Prerequisites
 
@@ -15,7 +15,7 @@
 5. `npm run seed`
 6. `npm run dev`
 
-For local/offline use: `MONGODB_URI=mongodb://127.0.0.1:27017/talkready`.
+For local/offline use: `MONGODB_URI=mongodb://127.0.0.1:27017/omi`.
 For Atlas: use an Atlas connection string and keep credentials only in `.env`.
 
 ## Scripts

@@ -226,7 +226,7 @@ export default function AdminQuestionsPage() {
   const exportQuestions = async () => {
     try {
       const questions = await listAllQuestions();
-      downloadJson({ questions }, 'talkready-questions.json');
+      downloadJson({ questions }, 'omi-questions.json');
       toast.success(t('admin.exportSuccess', { count: questions.length }));
     } catch (error) {
       toast.error(`${t('admin.exportError')} ${error.message}`);

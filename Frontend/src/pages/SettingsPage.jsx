@@ -274,7 +274,7 @@ export default function SettingsPage() {
         interviews,
         reports,
         notes,
-      }, 'talkready-data-export.json');
+      }, 'omi-data-export.json');
       setFeedback(t('settings.exportSuccess'));
     } catch (error) {
       setOperationError(error);

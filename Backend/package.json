@@ -1,8 +1,8 @@
 {
-  "name": "talkready-backend",
+  "name": "omi-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "TalkReady REST API",
+  "description": "OMI REST API",
   "main": "server.js",
   "scripts": {
     "dev": "nodemon server.js",
@@ -10,7 +10,8 @@
     "test": "jest --runInBand",
     "test:coverage": "jest --runInBand --coverage",
     "e2e": "node scripts/e2e.js",
-    "seed": "node seeders/index.js"
+    "seed": "node seeders/index.js",
+    "seed:questions": "node seeders/questions.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",

@@ -8,8 +8,10 @@ const router = express.Router();
 router.get(
   "/health",
   asyncHandler(async (req, res) => {
-    return sendSuccess(res, 200, "API is healthy", {
-      status: "ok",
+    const databaseConnected = mongoose.connection.readyState === 1;
+    return sendSuccess(res, 200, databaseConnected ? "API is healthy" : "API is available; database is disconnected", {
+      status: databaseConnected ? "ok" : "degraded",
+      database: databaseConnected ? "connected" : "disconnected",
       timestamp: new Date().toISOString()
     });
   })

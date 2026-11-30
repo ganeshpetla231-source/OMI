@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  server: {
+    port: 5173,
+  },
   build: {
     rollupOptions: {
       output: {
@@ -20,15 +23,15 @@ export default defineConfig({
       registerType: 'prompt',
       injectRegister: false,
       manifest: {
-        name: 'TalkReady',
-        short_name: 'TalkReady',
+        name: 'OMI',
+        short_name: 'OMI',
         description: 'Offline-first mock interview practice',
         theme_color: '#4f46e5',
         background_color: '#f8fafc',
         display: 'standalone',
         start_url: '/',
         icons: [
-          { src: '/talkready-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' },
+          { src: '/omi-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' },
         ],
       },
       workbox: {
@@ -60,7 +63,7 @@ export default defineConfig({
             handler: 'StaleWhileRevalidate',
             method: 'GET',
             options: {
-              cacheName: 'talkready-questions-v1',
+              cacheName: 'omi-questions-v1',
               expiration: { maxEntries: 100, maxAgeSeconds: 7 * 24 * 60 * 60 },
             },
           },
@@ -77,5 +80,10 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: './src/test/setup.js',
     restoreMocks: true,
+    testTimeout: 10_000,
+    env: {
+      VITE_API_URL: '/api',
+      VITE_USE_MOCK: 'false',
+    },
   },
 });

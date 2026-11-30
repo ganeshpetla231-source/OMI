@@ -21,6 +21,48 @@ beforeEach(async () => {
 });
 
 describe("Phase 1 authentication", () => {
+  test.each(["http://localhost:5173", "http://localhost:5174"])(
+    "CORS preflight allows bearer requests from %s",
+    async (origin) => {
+      const response = await request(app)
+        .options("/api/auth/me")
+        .set("Origin", origin)
+        .set("Access-Control-Request-Method", "GET")
+        .set("Access-Control-Request-Headers", "authorization");
+
+      expect(response.status).toBe(204);
+      expect(response.headers["access-control-allow-origin"]).toBe(origin);
+      expect(response.headers["access-control-allow-headers"].toLowerCase()).toContain("authorization");
+    }
+  );
+
+  test.each(["http://localhost:5173", "http://localhost:5174"])(
+    "login and bearer authentication work from %s",
+    async (origin) => {
+      const email = `cors-${origin.endsWith("5173") ? "5173" : "5174"}@example.com`;
+      await request(app).post("/api/auth/register").set("Origin", origin).send({
+        name: "CORS User",
+        email,
+        password: "Password1"
+      });
+
+      const login = await request(app).post("/api/auth/login").set("Origin", origin).send({
+        email,
+        password: "Password1"
+      });
+      expect(login.status).toBe(200);
+      expect(login.headers["access-control-allow-origin"]).toBe(origin);
+
+      const profile = await request(app)
+        .get("/api/auth/me")
+        .set("Origin", origin)
+        .set("Authorization", `Bearer ${login.body.data.token}`);
+      expect(profile.status).toBe(200);
+      expect(profile.headers["access-control-allow-origin"]).toBe(origin);
+      expect(profile.body.data.email).toBe(email);
+    }
+  );
+
   test("register success and role cannot be injected", async () => {
     const response = await request(app).post("/api/auth/register").send({
       name: "Student One",

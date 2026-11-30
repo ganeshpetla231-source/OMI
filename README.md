@@ -1,6 +1,20 @@
-# TalkReady
+# OMI
 
-TalkReady is an offline-first mock interview practice application.
+OMI is an offline-first mock interview practice application.
+
+## Run the project
+
+From the repository root:
+
+```powershell
+npm run dev
+```
+
+This starts both the backend API on port `5000` and the frontend on Vite's default port `5173`.
+
+### Frontend on another laptop on the same Wi-Fi
+
+On the frontend laptop, set `VITE_API_URL` in `Frontend/.env` to `http://<backend-laptop-LAN-IP>:5000/api`. Keep the frontend origin in `Backend/.env`'s comma-separated `CLIENT_URLS` (the localhost Vite origins on ports 5173 and 5174 are allowed by default). If you open the frontend through a LAN IP instead of localhost, add that exact origin to `CLIENT_URLS`. Allow inbound TCP port 5000 only on the Windows **Private** profile and trusted local subnet.
 
 Students can organize study notes and use them to generate offline practice questions. Resume upload and server-side extraction are available to signed-in users while online.
 
@@ -36,7 +50,7 @@ npm run build
 
 ## API contract
 
-[`00_SHARED_API_CONTRACT.md`](./00_SHARED_API_CONTRACT.md) is the proposed shared contract draft. Its open draft decisions should be reviewed before implementing backend feature endpoints.
+[`API_CONTRACT.md`](./API_CONTRACT.md) documents the implemented backend routes, request/response shapes, authentication, and frontend/backend mismatches. [`00_SHARED_API_CONTRACT.md`](./00_SHARED_API_CONTRACT.md) is retained as the earlier proposed draft.
 
 ## Project documentation
 

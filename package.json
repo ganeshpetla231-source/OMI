@@ -1,0 +1,11 @@
+{
+  "name": "omi",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/dev.js",
+    "dev:frontend": "npm --prefix Frontend run dev",
+    "dev:backend": "npm --prefix Backend run dev",
+    "test": "npm --prefix Backend test && npm --prefix Frontend test",
+    "build": "npm --prefix Frontend run build"
+  }
+}

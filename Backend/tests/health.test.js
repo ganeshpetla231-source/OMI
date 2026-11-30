@@ -12,9 +12,10 @@ describe("Phase 0 foundation", () => {
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({
       success: true,
-      message: "API is healthy",
+      message: "API is available; database is disconnected",
       data: {
-        status: "ok"
+        status: "degraded",
+        database: "disconnected"
       }
     });
   });
@@ -44,6 +45,13 @@ describe("Phase 0 foundation", () => {
         status: "ok",
         database: "connected"
       }
+    });
+
+    const health = await request(app).get("/api/health");
+    expect(health.status).toBe(200);
+    expect(health.body.data).toMatchObject({
+      status: "ok",
+      database: "connected"
     });
     delete mongoose.connection.readyState;
   });

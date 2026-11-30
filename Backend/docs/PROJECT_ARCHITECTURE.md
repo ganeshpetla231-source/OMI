@@ -1,4 +1,4 @@
-# TalkReady Backend Architecture
+# OMI Backend Architecture
 
 The backend is an Express 5 REST API using Mongoose and MongoDB.
 

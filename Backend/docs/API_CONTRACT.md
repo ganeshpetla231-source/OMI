@@ -1,4 +1,6 @@
-# TalkReady API Contract
+# OMI API Contract
+
+> This endpoint overview is retained for reference. The current contract, including request bodies, response shapes, authentication, and frontend/backend mismatches, is maintained in [`../../API_CONTRACT.md`](../../API_CONTRACT.md).
 
 Base URL: `{{baseUrl}}/api`
 Authentication: `Authorization: Bearer {{token}}`

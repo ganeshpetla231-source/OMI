@@ -1,4 +1,4 @@
-# TalkReady – BACKEND Phased Prompts (Node.js + Express + MongoDB)
+# OMI – BACKEND Phased Prompts (Node.js + Express + MongoDB)
 
 For the backend developer. Use these prompts one phase at a time with your AI coding assistant. Always attach `00_SHARED_API_CONTRACT.md` together with each prompt.
 
@@ -11,7 +11,7 @@ For the backend developer. Use these prompts one phase at a time with your AI co
 3. After each phase the assistant must stop, give the report, and wait. Test the phase yourself (Postman) before starting the next one.
 4. Never skip a phase: later phases depend on earlier ones.
 
-Note: there is no existing code (no GitHub repository yet). This is a fresh project. The backend lives in the `backend/` folder of the `TalkReady` repository.
+Note: there is no existing code (no GitHub repository yet). This is a fresh project. The backend lives in the `backend/` folder of the `OMI` repository.
 
 ---
 
@@ -20,7 +20,7 @@ Note: there is no existing code (no GitHub repository yet). This is a fresh proj
 ```
 You are a Senior Node.js/Express/MongoDB backend engineer and API architect.
 
-PROJECT: TalkReady – an offline-first mock interview application for students and job seekers. You are building ONLY the BACKEND (REST API). A different developer builds the React frontend on another laptop, so the API must match the attached API contract (00_SHARED_API_CONTRACT.md) EXACTLY: same paths, methods, field names, enums, status codes and response format.
+PROJECT: OMI – an offline-first mock interview application for students and job seekers. You are building ONLY the BACKEND (REST API). A different developer builds the React frontend on another laptop, so the API must match the attached API contract (00_SHARED_API_CONTRACT.md) EXACTLY: same paths, methods, field names, enums, status codes and response format.
 
 TECH STACK (do not add other major libraries without telling me why):
 - Node.js (LTS), Express.js, MongoDB, Mongoose
@@ -339,7 +339,7 @@ PHASE 8 – HARDENING, DOCS & FINAL QA
 Tasks:
 1. Security review of the whole backend: confirm helmet, CORS origin list, rate limits (global + auth), body size limits, NoSQL injection protection (strip $ and . keys from req.body/query/params with express-mongo-sanitize or an equivalent in-house middleware), no sensitive fields in responses, uploads served only through protected endpoints (no public static folder), consistent 401/403/404 behaviour. List anything you changed.
 2. Confirm every one of the 55 endpoints (+ 35b) exists exactly as in the contract. Generate a checklist table: endpoint → implemented → tested → test file.
-3. Create docs/API_CONTRACT.md (final version, synced with the real implementation, including any contract changes made along the way), docs/DATABASE_SCHEMA.md (every model, fields, indexes, relationships), docs/PROJECT_ARCHITECTURE.md (backend part), and a Postman collection JSON (docs/TalkReady.postman_collection.json) with an environment variable for baseUrl and token, and test scripts that store the token after login.
+3. Create docs/API_CONTRACT.md (final version, synced with the real implementation, including any contract changes made along the way), docs/DATABASE_SCHEMA.md (every model, fields, indexes, relationships), docs/PROJECT_ARCHITECTURE.md (backend part), and a Postman collection JSON (docs/OMI.postman_collection.json) with an environment variable for baseUrl and token, and test scripts that store the token after login.
 4. README (backend section): prerequisites, install, env setup, seed, run, test, folder structure, deployment note for running locally with local MongoDB (offline use) and MongoDB Atlas (online).
 5. Run: full test suite with coverage, npm audit (report high/critical issues), start the server on a clean database, run the seeder, and execute a manual end-to-end script: register → login → profile → generate questions → create interview → start → answers → complete → report → download PDF → progress → delete data.
 6. Report honestly: test count, coverage, real results, open issues.

@@ -9,6 +9,7 @@ export const ROUTES = Object.freeze({
   NOTES: '/notes',
   RESUME: '/resume',
   INTERVIEW_SETUP: '/interview/setup',
+  OFFLINE_COACH: '/interview/offline',
   INTERVIEW: '/interview/:id',
   INTERVIEW_CHECK: '/interview/:id/check',
   REPORTS: '/reports',

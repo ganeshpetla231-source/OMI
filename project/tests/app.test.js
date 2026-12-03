@@ -1,0 +1,598 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createApp } from '../server/app.js';
+import { createInterviewStorage } from '../server/storage.js';
+
+async function withServer(app, run) {
+  const server = await new Promise((resolve) => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+  });
+  try {
+    await run(`http://127.0.0.1:${server.address().port}`);
+  } finally {
+    await new Promise((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    });
+  }
+}
+
+test('document upload embeds and stores page-aware chunks', async () => {
+  const saved = [];
+  const ollama = {
+    chatModel: 'qwen3:4b',
+    embeddingModel: 'nomic-embed-text',
+    listModels: async () => ['qwen3:4b', 'nomic-embed-text:latest'],
+    embed: async (texts) => texts.map((text) => [text.length, 1])
+  };
+  const documentStorage = {
+    list: async () => saved,
+    save: async (document) => saved.push(document)
+  };
+
+  await withServer(createApp({ ollama, documentStorage }), async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/documents`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'notes.pdf',
+        pages: [{ page: 4, text: 'A practical interview answer with clear steps.' }]
+      })
+    });
+    const result = await response.json();
+    assert.equal(response.status, 201);
+    assert.equal(result.pageCount, 1);
+    assert.equal(result.chunkCount, 1);
+    assert.deepEqual(saved[0].chunks[0].pages, [4]);
+    assert.equal(saved[0].chunks[0].embedding[1], 1);
+  });
+});
+
+test('empty PDFs return an explicit client error', async () => {
+  const app = createApp({
+    ollama: { chatModel: 'qwen3:4b', embeddingModel: 'nomic-embed-text' },
+    documentStorage: { list: async () => [], save: async () => {} }
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/documents`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'blank.pdf', pages: [{ page: 1, text: '   ' }] })
+    });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error.code, 'EMPTY_PDF');
+  });
+});
+
+test('multipart PDF uploads stream to disk and queue local processing', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'omi-upload-test-'));
+  const uploadDirectory = path.join(root, 'uploads');
+  const saved = [];
+  const queued = [];
+  const app = createApp({
+    documentStorage: {
+      list: async () => saved,
+      findMetadata: async (id) => saved.find((document) => document.id === id) || null,
+      save: async (document) => saved.push(document)
+    },
+    documentProcessor: {
+      enqueue: (id) => {
+        queued.push(id);
+        return Promise.resolve();
+      }
+    },
+    uploadDirectory,
+    uploadLimitBytes: 1024
+  });
+
+  try {
+    await withServer(app, async (baseUrl) => {
+      const form = new FormData();
+      const bytes = Buffer.from('%PDF-1.7\nsample PDF bytes');
+      form.append('pdf', new Blob([bytes], { type: 'application/pdf' }), 'notes.pdf');
+      const response = await fetch(`${baseUrl}/api/documents/upload`, { method: 'POST', body: form });
+      const result = await response.json();
+
+      assert.equal(response.status, 202);
+      assert.equal(result.name, 'notes.pdf');
+      assert.equal(result.status, 'queued');
+      assert.equal(saved.length, 1);
+      assert.deepEqual(queued, [result.id]);
+      assert.deepEqual(await fs.readFile(path.join(uploadDirectory, `${result.id}.pdf`)), bytes);
+      const progressResponse = await fetch(`${baseUrl}/api/documents/${result.id}/processing`);
+      const progress = await progressResponse.json();
+      assert.equal(progressResponse.status, 200);
+      assert.equal(progress.status, 'queued');
+      assert.equal(progress.ready, false);
+    });
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('oversized streamed PDFs are rejected with an explicit size error', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'omi-upload-limit-test-'));
+  const app = createApp({
+    documentStorage: { list: async () => [], save: async () => {} },
+    documentProcessor: { enqueue: async () => {} },
+    uploadDirectory: path.join(root, 'uploads'),
+    uploadLimitBytes: 4
+  });
+
+  try {
+    await withServer(app, async (baseUrl) => {
+      const form = new FormData();
+      form.append('pdf', new Blob([Buffer.from('%PDF-1.7')], { type: 'application/pdf' }), 'large.pdf');
+      const response = await fetch(`${baseUrl}/api/documents/upload`, { method: 'POST', body: form });
+      const result = await response.json();
+      assert.equal(response.status, 413);
+      assert.equal(result.error.code, 'PDF_TOO_LARGE');
+    });
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('local speech routes transcribe WAV uploads and return Piper WAV audio', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'omi-speech-test-'));
+  const speechUploadDirectory = path.join(root, 'speech-uploads');
+  const wav = Buffer.alloc(44);
+  wav.write('RIFF', 0, 'ascii');
+  wav.writeUInt32LE(36, 4);
+  wav.write('WAVE', 8, 'ascii');
+  let transcribeCalls = 0;
+  let synthesizedText = '';
+  const app = createApp({
+    speech: {
+      transcribe: async (filePath) => {
+        transcribeCalls += 1;
+        assert.equal((await fs.readFile(filePath)).toString('ascii', 0, 4), 'RIFF');
+        return 'Local transcript';
+      },
+      synthesize: async (text) => {
+        synthesizedText = text;
+        return wav;
+      }
+    },
+    documentStorage: { list: async () => [] },
+    speechUploadDirectory,
+    speechUploadLimitBytes: 1024
+  });
+
+  try {
+    await withServer(app, async (baseUrl) => {
+      const form = new FormData();
+      form.append('audio', new Blob([wav], { type: 'audio/wav' }), 'voice.wav');
+      const transcriptionResponse = await fetch(`${baseUrl}/api/speech/transcribe`, {
+        method: 'POST',
+        body: form
+      });
+      assert.equal(transcriptionResponse.status, 200);
+      assert.deepEqual(await transcriptionResponse.json(), { transcript: 'Local transcript' });
+      assert.equal(transcribeCalls, 1);
+      assert.deepEqual(await fs.readdir(speechUploadDirectory), []);
+
+      const invalidForm = new FormData();
+      invalidForm.append('audio', new Blob([Buffer.alloc(44)], { type: 'audio/wav' }), 'bad.wav');
+      const invalidResponse = await fetch(`${baseUrl}/api/speech/transcribe`, {
+        method: 'POST',
+        body: invalidForm
+      });
+      assert.equal(invalidResponse.status, 415);
+      assert.equal((await invalidResponse.json()).error.code, 'INVALID_AUDIO_FORMAT');
+      assert.equal(transcribeCalls, 1);
+
+      const speechResponse = await fetch(`${baseUrl}/api/speech/synthesize`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'Speak this locally.' })
+      });
+      assert.equal(speechResponse.status, 200);
+      assert.equal(speechResponse.headers.get('content-type'), 'audio/wav');
+      assert.deepEqual(Buffer.from(await speechResponse.arrayBuffer()), wav);
+      assert.equal(synthesizedText, 'Speak this locally.');
+    });
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Q&A streams grounded text and the retrieved PDF page numbers', async () => {
+  const document = {
+    id: 'doc-1',
+    name: 'notes.pdf',
+    chunks: [{ id: 'chunk-1', text: 'Use examples to make an answer concrete.', pages: [3], embedding: [1, 0] }]
+  };
+  const streamedMessages = [];
+  const app = createApp({
+    ollama: {
+      chatModel: 'qwen3:4b',
+      embeddingModel: 'nomic-embed-text',
+      requireModel: async () => {},
+      embed: async () => [[1, 0]],
+      streamChat: async (messages, onToken) => {
+        streamedMessages.push(messages);
+        onToken('A concise answer.');
+      }
+    },
+    documentStorage: {
+      list: async () => [document],
+      find: async (id) => id === document.id ? document : null
+    }
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/ask`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'How do I answer?', documentId: 'doc-1' })
+    });
+    const body = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(body, /event: token/);
+    assert.match(body, /A concise answer/);
+    assert.match(body, /"pages":\[3\]/);
+    assert.match(streamedMessages[0][1].content, /PDF page 3/);
+  });
+});
+
+test('Q&A without a PDF requests and labels general knowledge', async () => {
+  let prompt = '';
+  const app = createApp({
+    ollama: {
+      chatModel: 'qwen3:4b',
+      embeddingModel: 'nomic-embed-text',
+      requireModel: async () => {},
+      streamChat: async (messages, onToken) => {
+        prompt = messages[0].content;
+        onToken('General answer.');
+      }
+    },
+    documentStorage: { list: async () => [], find: async () => null }
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/ask`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'What is STAR?' })
+    });
+    assert.match(await response.text(), /General answer/);
+    assert.match(prompt, /may be wrong/i);
+  });
+});
+
+test('unlimited interview tracks coverage, avoids repeats, and ends with a report', async () => {
+  const saved = [];
+  let answeredQuestions = 0;
+  let latestEvaluationPrompt = '';
+  const interviewStorage = {
+    list: async () => saved,
+    find: async (id) => saved.find((item) => item.id === id) || null,
+    save: async (interview) => {
+      const index = saved.findIndex((item) => item.id === interview.id);
+      if (index < 0) saved.push(interview);
+      else saved[index] = interview;
+    }
+  };
+  const ollama = {
+    chat: async (messages) => {
+      if (messages[0].content.startsWith('Create exactly one')) {
+        return JSON.stringify({ question: 'What is concept 1?' });
+      }
+      answeredQuestions += 1;
+      latestEvaluationPrompt = messages[1].content;
+      return JSON.stringify({
+        score: 8,
+        good: ['Clear explanation'],
+        missing: [],
+        better_answer: 'A clear answer with one concrete example.',
+        next_question: `What is concept ${answeredQuestions + 1}?`,
+        covered_topics: [`Concept ${answeredQuestions}`],
+        coverage_complete: answeredQuestions >= 3
+      });
+    }
+  };
+  const app = createApp({
+    ollama,
+    documentStorage: { list: async () => [], find: async () => null },
+    interviewStorage
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const startResponse = await fetch(`${baseUrl}/api/interviews`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ topic: 'React', difficulty: 'medium', questionCount: 15 })
+    });
+    assert.equal(startResponse.status, 400);
+    assert.equal((await startResponse.json()).error.code, 'FIXED_QUESTION_COUNT_REMOVED');
+
+    const startUnlimitedResponse = await fetch(`${baseUrl}/api/interviews`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ topic: 'React', difficulty: 'medium' })
+    });
+    const session = await startUnlimitedResponse.json();
+    assert.equal(startUnlimitedResponse.status, 201);
+    assert.equal(session.currentQuestion, 'What is concept 1?');
+    assert.equal(session.round, 1);
+
+    for (let index = 1; index <= 51; index += 1) {
+        const answerResponse = await fetch(`${baseUrl}/api/interviews/${session.id}/answer`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ answer: `Answer ${index}`, questionIndex: index })
+        });
+        const result = await answerResponse.json();
+        assert.equal(answerResponse.status, 200);
+        assert.equal(result.finished, false);
+        assert.equal(result.nextQuestionIndex, index + 1);
+        assert.equal(result.nextQuestion, `What is concept ${index + 1}?`);
+        if (index === 1) {
+          const duplicateResponse = await fetch(`${baseUrl}/api/interviews/${session.id}/answer`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ answer: 'Answer 1', questionIndex: 1 })
+          });
+          assert.equal(duplicateResponse.status, 200);
+          assert.equal((await duplicateResponse.json()).nextQuestion, 'What is concept 2?');
+          assert.equal(answeredQuestions, 1);
+      }
+    }
+
+    assert.match(latestEvaluationPrompt, /Interview round: 2/u);
+    assert.match(latestEvaluationPrompt, /Covered topics so far/u);
+    assert.match(latestEvaluationPrompt, /Asked questions \(most recent 12\)/u);
+    assert.equal(saved[0].turns.length, 51);
+    assert.equal(saved[0].round, 2);
+    assert.equal(saved[0].coveredTopics.length, 51);
+    assert.equal(saved[0].status, 'active');
+
+    const restoredResponse = await fetch(`${baseUrl}/api/interviews/${session.id}`);
+    const restored = await restoredResponse.json();
+    assert.equal(restored.questionIndex, 52);
+    assert.equal(restored.currentQuestion, 'What is concept 52?');
+    assert.equal(restored.turns.length, 51);
+
+    const reportBeforeEnd = await fetch(`${baseUrl}/api/interviews/${session.id}/report`);
+    assert.equal(reportBeforeEnd.status, 409);
+
+    const endResponse = await fetch(`${baseUrl}/api/interviews/${session.id}/end`, { method: 'POST' });
+    const ended = await endResponse.json();
+    assert.equal(ended.status, 'completed');
+    assert.equal(ended.report.questionCount, 51);
+
+    const reportResponse = await fetch(`${baseUrl}/api/interviews/${session.id}/report`);
+    const report = await reportResponse.json();
+    assert.equal(report.averageScore, 8);
+    assert.deepEqual(report.weakTopics, []);
+  });
+});
+
+test('submitted answers are saved before evaluation and can resume after a server restart', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'omi-interview-resume-'));
+  const storagePath = path.join(root, 'interviews.json');
+  const firstStorage = createInterviewStorage(storagePath);
+  const firstApp = createApp({
+      ollama: {
+        chat: async (messages) => (
+          messages[0].content.startsWith('Create exactly one')
+            ? JSON.stringify({ question: 'What does state do?' })
+            : 'not valid JSON'
+        )
+      },
+      documentStorage: { list: async () => [], find: async () => null },
+      interviewStorage: firstStorage
+  });
+
+  try {
+    let sessionId;
+    await withServer(firstApp, async (baseUrl) => {
+      const startResponse = await fetch(`${baseUrl}/api/interviews`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ topic: 'React', difficulty: 'easy' })
+      });
+      const session = await startResponse.json();
+      sessionId = session.id;
+      const answerResponse = await fetch(`${baseUrl}/api/interviews/${session.id}/answer`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ answer: 'State stores changing values.', questionIndex: 1 })
+      });
+      assert.equal(answerResponse.status, 502);
+      assert.equal((await answerResponse.json()).error.code, 'INVALID_EVALUATION');
+      assert.equal((await firstStorage.find(session.id)).pendingTurn.answer, 'State stores changing values.');
+    });
+
+    const restartedStorage = createInterviewStorage(storagePath);
+    const restartedApp = createApp({
+      ollama: {
+        chat: async (messages) => (
+          messages[0].content.startsWith('Create exactly one')
+            ? JSON.stringify({ question: 'Unused question?' })
+            : JSON.stringify({
+              score: 8,
+              good: ['Correctly identified state storage'],
+              missing: [],
+              better_answer: 'State stores values that change over time.',
+              next_question: 'How does a setter update state?',
+              covered_topics: ['State values'],
+              coverage_complete: false
+            })
+        )
+      },
+      documentStorage: { list: async () => [], find: async () => null },
+      interviewStorage: restartedStorage
+    });
+    await withServer(restartedApp, async (baseUrl) => {
+      const restoredResponse = await fetch(`${baseUrl}/api/interviews/${sessionId}`);
+      const restored = await restoredResponse.json();
+      assert.equal(restored.pendingTurn.answer, 'State stores changing values.');
+      const retryResponse = await fetch(`${baseUrl}/api/interviews/${sessionId}/answer`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          answer: restored.pendingTurn.answer,
+          questionIndex: restored.pendingTurn.questionIndex
+        })
+      });
+      assert.equal(retryResponse.status, 200);
+      const result = await retryResponse.json();
+      assert.equal(result.nextQuestion, 'How does a setter update state?');
+      const completedTurn = await restartedStorage.find(sessionId);
+      assert.equal(completedTurn.turns.length, 1);
+      assert.equal(completedTurn.pendingTurn, undefined);
+    });
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('skipping saves the question, generates a distinct next question, and is idempotent', async () => {
+  const saved = [];
+  let generated = 0;
+  let skipPrompt = '';
+  const interviewStorage = {
+    list: async () => saved,
+    find: async (id) => saved.find((item) => item.id === id) || null,
+    save: async (interview) => {
+      const index = saved.findIndex((item) => item.id === interview.id);
+      if (index < 0) saved.push(interview);
+      else saved[index] = interview;
+    }
+  };
+  const app = createApp({
+    ollama: {
+      chat: async (messages) => {
+        if (messages[0].content.startsWith('Create exactly one')) {
+          generated += 1;
+          skipPrompt = messages[1].content;
+          return JSON.stringify({ question: `Question ${generated}?` });
+        }
+        return JSON.stringify({
+          score: 8,
+          good: ['Clear answer'],
+          missing: [],
+          better_answer: 'A clear answer.',
+          next_question: 'A follow-up question?',
+          covered_topics: ['Interview purpose'],
+          coverage_complete: false
+        });
+      }
+    },
+    documentStorage: { list: async () => [], find: async () => null },
+    interviewStorage
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const startResponse = await fetch(`${baseUrl}/api/interviews`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ topic: 'Interview skills', difficulty: 'easy' })
+    });
+    const session = await startResponse.json();
+    const skipResponse = await fetch(`${baseUrl}/api/interviews/${session.id}/skip`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ questionIndex: 1 })
+    });
+    const result = await skipResponse.json();
+    assert.equal(skipResponse.status, 200);
+    assert.equal(result.nextQuestion, 'Question 2?');
+    assert.match(skipPrompt, /Asked questions \(most recent 1\):\n- Question 1\?/u);
+    assert.equal(saved[0].skippedQuestions.length, 1);
+    assert.equal(saved[0].turns.length, 0);
+
+    const duplicateResponse = await fetch(`${baseUrl}/api/interviews/${session.id}/skip`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ questionIndex: 1 })
+    });
+    assert.equal(duplicateResponse.status, 200);
+    assert.equal((await duplicateResponse.json()).nextQuestion, 'Question 2?');
+    assert.equal(generated, 2);
+
+    const endResponse = await fetch(`${baseUrl}/api/interviews/${session.id}/end`, { method: 'POST' });
+    assert.equal((await endResponse.json()).report.skippedQuestionCount, 1);
+  });
+});
+
+test('text interviews include retrieved PDF page citations on start and feedback', async () => {
+  const document = {
+    id: 'doc-react',
+    name: 'react-notes.pdf',
+    chunks: [{ id: 'chunk-react', text: 'React hooks let function components manage state and effects.', pages: [7], embedding: [1, 0] }]
+  };
+  const saved = [];
+  let questionPrompt = '';
+  const interviewStorage = {
+    list: async () => saved,
+    find: async (id) => saved.find((item) => item.id === id) || null,
+    save: async (interview) => {
+      const index = saved.findIndex((item) => item.id === interview.id);
+      if (index < 0) saved.push(interview);
+      else saved[index] = interview;
+    }
+  };
+  const app = createApp({
+    ollama: {
+      embed: async (texts) => texts.map((text) => (
+        text.includes('How can a hook keep related state changes organized?') ? [0, 1] : [1, 0]
+      )),
+      chat: async (messages) => {
+        if (messages[0].content.startsWith('Create exactly one')) {
+          questionPrompt = messages[1].content;
+          return JSON.stringify({ question: 'How do React hooks support function components?' });
+        }
+        return JSON.stringify({
+          score: 8,
+          good: ['You explained the role of hooks'],
+          missing: ['Give a concrete example'],
+          better_answer: 'Hooks let function components use state and effects; useState is one example.',
+          next_question: 'How can a hook keep related state changes organized?',
+          covered_topics: ['Function component hooks'],
+          coverage_complete: false
+        });
+      }
+    },
+    documentStorage: {
+      list: async () => [document],
+      find: async (id) => id === document.id ? document : null
+    },
+    interviewStorage
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const startResponse = await fetch(`${baseUrl}/api/interviews`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        topic: 'React hooks',
+        difficulty: 'easy',
+        documentId: document.id
+      })
+    });
+    const session = await startResponse.json();
+    assert.equal(startResponse.status, 201);
+    assert.deepEqual(session.sourcePages, [7]);
+    assert.match(questionPrompt, /PDF page 7/u);
+
+    const restoredResponse = await fetch(`${baseUrl}/api/interviews/${session.id}`);
+    assert.deepEqual((await restoredResponse.json()).sourcePages, [7]);
+
+    const answerResponse = await fetch(`${baseUrl}/api/interviews/${session.id}/answer`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ answer: 'Hooks provide state and effects to function components.' })
+    });
+    const result = await answerResponse.json();
+    assert.equal(answerResponse.status, 200);
+    assert.deepEqual(result.sourcePages, [7]);
+    assert.deepEqual(saved[0].turns[0].sourcePages, [7]);
+  });
+});

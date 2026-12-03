@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Briefcase, Code2, MessageSquare, Users } from 'lucide-react';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -422,6 +422,19 @@ export default function InterviewSetupPage() {
         <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-950 dark:text-white">{t('interviewSetup.title')}</h1>
         <p className="mt-2 text-muted dark:text-muted-dark">{t('interviewSetup.description')}</p>
       </header>
+
+      <section className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary/20 bg-primary-light p-4 dark:bg-indigo-950/40">
+        <div>
+          <h2 className="font-semibold">{t('interviewSetup.offlineCoachTitle')}</h2>
+          <p className="mt-1 text-sm text-muted dark:text-muted-dark">{t('interviewSetup.offlineCoachDescription')}</p>
+        </div>
+        <Link
+          to={ROUTES.OFFLINE_COACH}
+          className="inline-flex min-h-touch items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+        >
+          {t('interviewSetup.openOfflineCoach')}
+        </Link>
+      </section>
 
       <ol aria-label={t('interviewSetup.progress')} className="mb-6 grid grid-cols-3 gap-3">
         {stepTitles.map((title, index) => (

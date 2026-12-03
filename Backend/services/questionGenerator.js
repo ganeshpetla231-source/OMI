@@ -90,7 +90,7 @@ async function resumeQuestions(resumeId, userId) {
   return result;
 }
 
-async function generateQuestions({ count, category, difficulty, language, jobRole, skill, skills, noteId, resumeId, userId }) {
+async function generateQuestions({ count, category, difficulty, language, jobRole, skill, skills, noteId, resumeId, userId, preferredQuestionId }) {
   const filter = { isActive: true };
   if (category) filter.category = category;
   if (difficulty) filter.difficulty = difficulty;
@@ -99,15 +99,23 @@ async function generateQuestions({ count, category, difficulty, language, jobRol
   if (skill) filter.skill = skill;
   if (Array.isArray(skills) && skills.length) filter.skill = { $in: skills };
 
-  let bank = await Question.find(filter).limit(count * 3);
+  const [preferred, bank] = await Promise.all([
+    preferredQuestionId && mongoose.isValidObjectId(preferredQuestionId)
+      ? Question.findOne({ ...filter, _id: preferredQuestionId })
+      : null,
+    Question.find(filter).limit(count * 3)
+  ]);
   let selected = bank.map((item) => ({ ...item.toJSON(), source: item.source === "seed" ? "bank" : item.source }));
+  const preferredItem = preferred
+    ? { ...preferred.toJSON(), source: preferred.source === "seed" ? "bank" : preferred.source }
+    : null;
   const extra = [];
   if (noteId) extra.push(...await noteQuestions(noteId, userId));
   if (resumeId) extra.push(...await resumeQuestions(resumeId, userId));
 
   const combined = [];
   const seen = new Set();
-  for (const item of [...extra, ...selected]) {
+  for (const item of [...(preferredItem ? [preferredItem] : []), ...extra, ...selected]) {
     const key = item.text.trim().toLowerCase();
     if (!seen.has(key) && combined.length < count) {
       seen.add(key);

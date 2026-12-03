@@ -10,7 +10,9 @@ From the repository root:
 npm run dev
 ```
 
-This starts both the backend API on port `5000` and the frontend on Vite's default port `5173`.
+This starts the OMI backend API on port `5000`, the frontend on port `5173`, and the local PDF interview coach on port `4174`. If the coach is already running on port `4174`, the development launcher reuses it.
+
+Open `/interview/setup` in OMI and choose **Open offline coach**, or select **Offline PDF coach** from the app navigation. It embeds the local PDF coach inside the OMI interface; its PDF library and interview sessions remain stored locally under `project/data`, separate from OMI account data. Set `VITE_OFFLINE_COACH_URL` in `Frontend/.env` if the coach server uses a different local URL.
 
 ### Frontend on another laptop on the same Wi-Fi
 

@@ -3,13 +3,14 @@ const CONSTANTS = require("../config/constants");
 
 const createInterviewValidation = [
   body("duration").isIn([5, 10, 15, 30]).withMessage("Duration must be 5, 10, 15, or 30"),
-  body("questionCount").isIn([5, 10, 15]).withMessage("Question count must be 5, 10, or 15"),
+  body("questionCount").isIn([1, 5, 10, 15]).withMessage("Question count must be 1, 5, 10, or 15"),
   body("category").isIn(CONSTANTS.CATEGORIES).withMessage("Invalid category"),
   body("difficulty").isIn(CONSTANTS.DIFFICULTIES).withMessage("Invalid difficulty"),
   body("language").optional().isIn(CONSTANTS.LANGUAGES).withMessage("Invalid language"),
   body("mode").optional().isIn(CONSTANTS.INTERVIEW_MODES).withMessage("Invalid interview mode"),
   body("style").optional().isIn(CONSTANTS.INTERVIEW_STYLES).withMessage("Invalid interview style"),
   body("skills").optional().isArray({ max: 30 }).withMessage("Skills must be an array"),
+  body("preferredQuestionId").optional().isMongoId().withMessage("Invalid preferredQuestionId"),
   body("clientId").optional().trim().isLength({ min: 1, max: 200 }).withMessage("Invalid clientId")
 ];
 

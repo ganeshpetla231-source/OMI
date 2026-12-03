@@ -16,6 +16,7 @@ const createInterview = asyncHandler(async (req, res) => {
     style: req.body.style || "standard",
     noteId: req.body.noteId,
     resumeId: req.body.resumeId,
+    preferredQuestionId: req.body.preferredQuestionId,
     clientId: req.body.clientId
   };
 

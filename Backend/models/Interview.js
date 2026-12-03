@@ -20,7 +20,7 @@ const interviewSchema = new mongoose.Schema(
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
     clientId: { type: String, trim: true },
     duration: { type: Number, enum: [5, 10, 15, 30], required: true },
-    questionCount: { type: Number, enum: [5, 10, 15], required: true },
+    questionCount: { type: Number, enum: [1, 5, 10, 15], required: true },
     category: { type: String, enum: CONSTANTS.CATEGORIES, required: true },
     difficulty: { type: String, enum: CONSTANTS.DIFFICULTIES, required: true },
     language: { type: String, enum: CONSTANTS.LANGUAGES, default: "en" },

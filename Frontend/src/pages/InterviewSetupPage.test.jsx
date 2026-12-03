@@ -114,6 +114,13 @@ describe('InterviewSetupPage', () => {
     });
   });
 
+  it('links to the local PDF interview coach without replacing the existing setup', () => {
+    renderSetup();
+
+    expect(screen.getByRole('heading', { name: 'Start an interview' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open offline coach' })).toHaveAttribute('href', '/interview/offline');
+  });
+
   it('prefills category, role, and skills from router state', async () => {
     renderSetup({
       category: 'coding',

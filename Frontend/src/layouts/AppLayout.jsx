@@ -26,6 +26,7 @@ export function AppLayout({ children }) {
     { to: ROUTES.QUESTION_BANK, label: t('nav.questions') },
     { to: ROUTES.NOTES, label: t('nav.notes') },
     { to: ROUTES.RESUME, label: t('nav.resume') },
+    { to: ROUTES.OFFLINE_COACH, label: t('nav.offlineCoach') },
     { to: ROUTES.REPORTS, label: t('layout.reports') },
     { to: ROUTES.PROFILE, label: t('nav.profile') },
     { to: ROUTES.SETTINGS, label: t('layout.settings') },

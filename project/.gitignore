@@ -1,0 +1,15 @@
+.env
+node_modules/
+client/dist/
+runtime/
+client/public/assets/tessdata/tel.traineddata.gz
+data/documents.json
+data/interviews.json
+data/uploads/
+data/document-pages/
+data/processed/
+training/checkpoints/
+training/exports/
+training/evaluation-results.jsonl
+__pycache__/
+*.pyc

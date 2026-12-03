@@ -32,7 +32,7 @@ async function register(name) {
   return { token: response.body.data.token, user: response.body.data.user };
 }
 
-async function createBankQuestion() {
+async function createBankQuestion(overrides = {}) {
   return Question.create({
     text: "Explain how REST authentication should protect an API.",
     category: "technical",
@@ -47,7 +47,8 @@ async function createBankQuestion() {
     timeLimitSeconds: 180,
     source: "seed",
     isActive: true,
-    seedKey: "phase4-auth"
+    seedKey: "phase4-auth",
+    ...overrides
   });
 }
 
@@ -101,6 +102,69 @@ describe("Phase 4 interview lifecycle", () => {
     const second = await createInterview(token);
     expect(second.status).toBe(200);
     expect(second.body.data.id).toBe(first.body.data.id);
+  });
+
+  test("creates one-question communication drills with an optional preferred question and keeps legacy counts", async () => {
+    await createBankQuestion({
+      text: "Explain how you make a complex topic clear to another person.",
+      category: "communication",
+      jobRole: "Any role",
+      difficulty: "beginner",
+      skill: "Communication",
+      tags: ["practice:clarity"],
+      seedKey: "communication-clarity"
+    });
+    const preferred = await createBankQuestion({
+      text: "Describe a challenging conversation you handled with empathy.",
+      category: "communication",
+      jobRole: "Any role",
+      difficulty: "beginner",
+      skill: "Communication",
+      tags: ["practice:star"],
+      seedKey: "communication-star"
+    });
+    const { token } = await register("One Question Communication");
+    const setup = {
+      duration: 5,
+      questionCount: 1,
+      category: "communication",
+      difficulty: "beginner",
+      jobRole: "Any role",
+      language: "en",
+      clientId: "communication-preferred",
+    };
+
+    const selected = await createInterview(token, {
+      ...setup,
+      preferredQuestionId: preferred.id,
+    });
+    expect(selected.status).toBe(201);
+    expect(selected.body.data.questionCount).toBe(1);
+    expect(selected.body.data.questions).toHaveLength(1);
+    expect(selected.body.data.questions[0].questionId).toBe(preferred.id);
+
+    const withoutPreference = await createInterview(token, {
+      ...setup,
+      clientId: "communication-no-preference",
+    });
+    expect(withoutPreference.status).toBe(201);
+    expect(withoutPreference.body.data.questions).toHaveLength(1);
+
+    for (const questionCount of [5, 10, 15]) {
+      const legacy = await createInterview(token, {
+        questionCount,
+        clientId: `legacy-count-${questionCount}`,
+      });
+      expect(legacy.status).toBe(201);
+      expect(legacy.body.data.questionCount).toBe(questionCount);
+    }
+
+    const invalidPreferredId = await createInterview(token, {
+      ...setup,
+      clientId: "communication-invalid-preference",
+      preferredQuestionId: "not-a-mongodb-id",
+    });
+    expect(invalidPreferredId.status).toBe(400);
   });
 
   test("list and get are owner-only", async () => {

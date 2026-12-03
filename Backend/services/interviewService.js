@@ -34,6 +34,7 @@ async function createInterview(userId, setup) {
     skills: setup.skills,
     noteId: setup.noteId,
     resumeId: setup.resumeId,
+    preferredQuestionId: setup.preferredQuestionId,
     userId
   });
 

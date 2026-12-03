@@ -24,9 +24,8 @@ import { cancelQueuedInterview, enqueueSyncOperation } from '../offline/syncQueu
 
 const realInterviewsApi = {
   async create(payload) {
-    const { preferredQuestionId, ...requestPayload } = payload;
     const response = await apiClient.post('/interviews', {
-      ...requestPayload,
+      ...payload,
       clientId: payload.clientId || globalThis.crypto?.randomUUID?.(),
     });
     return response.data?.interview || response.data;

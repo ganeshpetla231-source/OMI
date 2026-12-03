@@ -75,19 +75,19 @@ describe('interviewsApi', () => {
     expect(apiClient.post).toHaveBeenNthCalledWith(2, '/interviews/remote-1/complete', { elapsedSeconds: 60 });
   });
 
-  it('does not send the local-only preferred question hint to the server', async () => {
+  it('sends an optional preferred question ID to the server', async () => {
     apiClient.post.mockResolvedValue({ data: { interview: { id: 'remote-practice' } } });
 
     await interviewsApi.create({
       category: 'communication',
       questionCount: 1,
-      preferredQuestionId: 'seed-communication-star-01',
+      preferredQuestionId: '64b000000000000000000001',
     });
 
     expect(apiClient.post).toHaveBeenCalledWith('/interviews', expect.objectContaining({
       category: 'communication',
       questionCount: 1,
+      preferredQuestionId: '64b000000000000000000001',
     }));
-    expect(apiClient.post.mock.calls[0][1]).not.toHaveProperty('preferredQuestionId');
   });
 });

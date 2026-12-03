@@ -14,7 +14,16 @@
     "menu": "Open navigation menu",
     "toggleTheme": "Toggle color theme",
     "userMenu": "Open user menu",
-    "practice": "Communication practice"
+    "practice": "Communication practice",
+    "offlineCoach": "Offline PDF coach"
+  },
+  "offlineCoach": {
+    "eyebrow": "LOCAL PDF PRACTICE",
+    "title": "Offline PDF interview coach",
+    "description": "Upload a PDF to practise one question at a time. Your document, answers, and local models stay on this computer.",
+    "backToSetup": "Back to interview setup",
+    "localServiceNotice": "Runs locally at 127.0.0.1:4174. Use npm run dev from the OMI project root to start all services.",
+    "frameTitle": "Offline PDF interview coach"
   },
   "practice": {
     "eyebrow": "Build clear, confident delivery",
@@ -304,6 +313,9 @@
     "eyebrow": "A few choices, then you’re ready",
     "title": "Start an interview",
     "description": "Choose a focus and a practice format that works for you.",
+    "offlineCoachTitle": "Prefer a fully offline interview?",
+    "offlineCoachDescription": "Upload a PDF and practise by text or voice using local models.",
+    "openOfflineCoach": "Open offline coach",
     "progress": "Interview setup progress",
     "stepNumber": "Step {number}",
     "stepCategory": "Category and role",

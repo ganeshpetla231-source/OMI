@@ -73,7 +73,7 @@ Question creation/update fields are `{ text, category, jobRole, skill?, difficul
 
 | Method | URL | Request body / query | Response | Auth |
 |---|---|---|---|---|
-| POST | `/interviews` | `{ duration, questionCount, category, difficulty, language?, jobRole?, skill?, skills?, mode?, style?, noteId?, resumeId?, clientId? }` | `201`, `data: Interview`; `200` if the `clientId` already exists | Bearer |
+| POST | `/interviews` | `{ duration, questionCount, category, difficulty, language?, jobRole?, skill?, skills?, mode?, style?, noteId?, resumeId?, preferredQuestionId?, clientId? }` | `201`, `data: Interview`; `200` if the `clientId` already exists | Bearer |
 | GET | `/interviews` | Query: `page`, `limit`, `status`, `category`, `language` | `200`, paginated `Interview[]` | Bearer |
 | GET | `/interviews/:id` | None | `200`, `data: Interview` | Bearer |
 | PUT | `/interviews/:id` | Optional `{ currentIndex, elapsedSeconds }` | `200`, `data: Interview` | Bearer |
@@ -83,7 +83,7 @@ Question creation/update fields are `{ text, category, jobRole, skill?, difficul
 | POST | `/interviews/:id/resume` | None | `200`, `data: Interview` | Bearer |
 | POST | `/interviews/:id/complete` | Optional `{ clientEvaluation }` | `200`, `data: Interview` | Bearer |
 
-`duration` is 5, 10, 15, or 30 minutes; `questionCount` is 5, 10, or 15. Modes are `text`, `voice`, `practice`, `mock`, or `assessment`; styles are `standard`, `rapid-fire`, `strict`, or `friendly`.
+`duration` is 5, 10, 15, or 30 minutes; `questionCount` is 1, 5, 10, or 15. The optional `preferredQuestionId` is a question-bank MongoDB ID; when it matches the other question filters, that question is included first. Omitting it preserves the existing question selection behavior. Modes are `text`, `voice`, `practice`, `mock`, or `assessment`; styles are `standard`, `rapid-fire`, `strict`, or `friendly`.
 
 ## Answers and evaluation
 

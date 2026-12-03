@@ -18,6 +18,7 @@ const QuestionBankPage = lazy(() => import('../pages/QuestionBankPage'));
 const NotesPage = lazy(() => import('../pages/NotesPage'));
 const ResumePage = lazy(() => import('../pages/ResumePage'));
 const InterviewSetupPage = lazy(() => import('../pages/InterviewSetupPage'));
+const OfflineInterviewCoachPage = lazy(() => import('../pages/OfflineInterviewCoachPage'));
 const InterviewReadinessPage = lazy(() => import('../pages/InterviewReadinessPage'));
 const InterviewPage = lazy(() => import('../pages/InterviewPage'));
 const ReportHistoryPage = lazy(() => import('../pages/ReportHistoryPage'));
@@ -115,6 +116,7 @@ export function AppRoutes() {
             <Route path={ROUTES.NOTES} element={<GuestOrAuthRoute><AppLayout><NotesPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.RESUME} element={<GuestOrAuthRoute><AppLayout><ResumePage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.INTERVIEW_SETUP} element={<GuestOrAuthRoute><AppLayout><InterviewSetupPage /></AppLayout></GuestOrAuthRoute>} />
+            <Route path={ROUTES.OFFLINE_COACH} element={<GuestOrAuthRoute><AppLayout><OfflineInterviewCoachPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.INTERVIEW_CHECK} element={<GuestOrAuthRoute><AppLayout><InterviewReadinessPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.INTERVIEW} element={<GuestOrAuthRoute><AppLayout><InterviewPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.REPORTS} element={<GuestOrAuthRoute><AppLayout><ReportHistoryPage /></AppLayout></GuestOrAuthRoute>} />

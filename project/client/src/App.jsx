@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { uploadPdf } from './uploadPdf.js';
 
 async function api(path, options) {
   const response = await fetch(`/api${path}`, options);
@@ -100,6 +101,7 @@ export default function App() {
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
+  const [uploadProgress, setUploadProgress] = useState(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -141,19 +143,20 @@ export default function App() {
       if (inputRef.current) inputRef.current.value = '';
       return;
     }
-    if (file.size > 150 * 1024 * 1024) {
-      setError('PDF is too large. Maximum file size is 150 MB.');
+    if (file.size > 500 * 1024 * 1024) {
+      setError('PDF is too large. Maximum file size is 500 MB.');
       if (inputRef.current) inputRef.current.value = '';
       return;
     }
     setBusy(true);
+    setUploadProgress(0);
     setProgress('Uploading PDF to local disk…');
     try {
       const form = new FormData();
       form.append('pdf', file, file.name);
-      const document = await api('/documents/upload', {
-        method: 'POST',
-        body: form
+      const document = await uploadPdf(form, (percentage) => {
+        setUploadProgress(percentage);
+        setProgress(`Uploading PDF to local disk… ${percentage}%`);
       });
       setSuccess(`Uploaded “${document.name}”. Local page processing has started; it becomes usable as soon as the first searchable chunks are ready.`);
       await refresh();
@@ -162,6 +165,7 @@ export default function App() {
     } finally {
       setBusy(false);
       setProgress('');
+      setUploadProgress(null);
       if (inputRef.current) inputRef.current.value = '';
     }
   }
@@ -255,7 +259,7 @@ export default function App() {
           questionIndex: interview.questionIndex
         })
       });
-      setFeedback(result.feedback);
+      setFeedback({ ...result.feedback, responseTimeMs: result.responseTimeMs });
       setInterviewAnswer('');
       if (result.finished) {
         setInterview((current) => ({ ...current, status: 'completed', currentQuestion: '' }));
@@ -339,7 +343,10 @@ export default function App() {
       const session = await api(`/interviews/${id}`);
       setInterview(session);
       setInterviewAnswer(session.pendingTurn?.answer || '');
-      setFeedback(session.turns?.at(-1)?.feedback || null);
+      const lastTurn = session.turns?.at(-1);
+      setFeedback(lastTurn
+        ? { ...lastTurn.feedback, responseTimeMs: lastTurn.responseTimeMs }
+        : null);
       setReport(session.status === 'completed' ? await api(`/interviews/${id}/report`) : null);
     } catch (cause) {
       setError(cause.message);
@@ -400,7 +407,7 @@ export default function App() {
           >
             <span className="upload-icon" aria-hidden="true">↑</span>
             <strong>{busy ? progress : 'Choose a PDF or drop it here'}</strong>
-            <span>PDF only · Up to 150 MB · 2,000 pages</span>
+            <span>PDF only · Up to 500 MB · 2,000 pages</span>
           </button>
           <input
             ref={inputRef}
@@ -410,7 +417,19 @@ export default function App() {
             onChange={handleUpload}
             disabled={busy}
           />
-          {busy && <div className="progress-track"><span /></div>}
+          {busy && (
+            <div
+              className="progress-track"
+              role="progressbar"
+              aria-label="PDF upload progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={uploadProgress ?? 0}
+              aria-valuetext={uploadProgress === null ? progress : `${uploadProgress}% uploaded`}
+            >
+              <span style={{ width: `${uploadProgress ?? 0}%` }} />
+            </div>
+          )}
           <p className="privacy-note">
             The upload streams to local disk. Pages are processed and saved one at a time; English and Telugu OCR and embeddings run locally.
             Processing resumes after a server restart, and the PDF becomes usable as soon as its first chunks are ready.
@@ -665,6 +684,9 @@ function Feedback({ feedback, sourcePages = [] }) {
       </div>
       <h3>Stronger example answer</h3>
       <p className="better-answer">{feedback.better_answer}</p>
+      {Number.isFinite(feedback.responseTimeMs) && (
+        <p className="source-pages">Local model response: {(feedback.responseTimeMs / 1000).toFixed(1)} seconds</p>
+      )}
       {sourcePages.length > 0 && (
         <p className="source-pages">PDF pages used: {sourcePages.join(', ')}</p>
       )}
@@ -680,6 +702,9 @@ function InterviewReport({ report }) {
       <p className="report-caption">
         {report.questionCount} answered · {report.skippedQuestionCount || 0} skipped · {report.topic}
       </p>
+      {Number.isFinite(report.averageResponseTimeMs) && (
+        <p className="report-caption">Average local response: {(report.averageResponseTimeMs / 1000).toFixed(1)} seconds</p>
+      )}
       <h3>Weak topics</h3>
       {report.weakTopics.length
         ? <ul>{report.weakTopics.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ul>

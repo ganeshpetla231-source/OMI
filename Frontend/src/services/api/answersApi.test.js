@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from './client';
 import { answersApi } from './answersApi';
-import { getInterviewSnapshot, saveLocalAnswer } from '../offline/localInterviewStore';
+import { getInterviewSnapshot, getLocalAnswer, saveLocalAnswer } from '../offline/localInterviewStore';
 import { enqueueSyncOperation } from '../offline/syncQueue';
 
 vi.mock('./client', () => ({
@@ -32,6 +32,7 @@ describe('answersApi', () => {
     vi.stubEnv('VITE_USE_MOCK', 'false');
     vi.clearAllMocks();
     saveLocalAnswer.mockImplementation(async (interviewId, answer) => ({ ...answer, interviewId }));
+    getLocalAnswer.mockRejectedValue(Object.assign(new Error('Answer not found.'), { code: 'ANSWER_NOT_FOUND' }));
     getInterviewSnapshot.mockResolvedValue({
       interview: {
         id: 'remote-1',
@@ -89,5 +90,59 @@ describe('answersApi', () => {
       status: 'answered',
     })).rejects.toMatchObject({ status: 400 });
     expect(enqueueSyncOperation).not.toHaveBeenCalled();
+  });
+
+  it('keeps the backend answer ID when caching a successful submission', async () => {
+    apiClient.post.mockResolvedValue({
+      data: { answer: { id: 'server-answer-1', questionIndex: 0, answerText: 'A complete answer' } },
+    });
+
+    await expect(answersApi.submit('remote-1', {
+      questionId: 'question-1',
+      questionIndex: 0,
+      answerText: 'A complete answer',
+      status: 'answered',
+    })).resolves.toMatchObject({
+      answer: { id: 'remote-1-answer-0', serverId: 'server-answer-1' },
+      offline: false,
+    });
+  });
+
+  it('fetches a saved answer from the backend answer resource', async () => {
+    apiClient.get.mockResolvedValue({ data: { answer: { id: 'server-answer-1', questionIndex: 0 } } });
+
+    await expect(answersApi.get('remote-1', 'server-answer-1')).resolves.toMatchObject({
+      answer: { id: 'server-answer-1', serverId: 'server-answer-1' },
+      offline: false,
+    });
+    expect(apiClient.get).toHaveBeenCalledWith('/answers/server-answer-1');
+  });
+
+  it('retries the backend answer resource using its server ID', async () => {
+    getLocalAnswer.mockResolvedValue({
+      id: 'remote-1-answer-0',
+      serverId: 'server-answer-1',
+      questionIndex: 0,
+      answerText: 'Previous answer',
+    });
+    apiClient.post.mockResolvedValue({
+      data: {
+        answer: { id: 'server-answer-1', questionIndex: 0, answerText: 'Revised answer', evaluation: { score: 80 } },
+        previous: { evaluation: { score: 40 } },
+      },
+    });
+
+    await expect(answersApi.retry('remote-1', 'remote-1-answer-0', {
+      questionIndex: 0,
+      answerText: 'Revised answer',
+    })).resolves.toMatchObject({
+      answer: { id: 'remote-1-answer-0', serverId: 'server-answer-1', evaluation: { score: 80 } },
+      previousEvaluation: { score: 40 },
+      offline: false,
+    });
+    expect(apiClient.post).toHaveBeenCalledWith('/answers/server-answer-1/retry', {
+      questionIndex: 0,
+      answerText: 'Revised answer',
+    });
   });
 });

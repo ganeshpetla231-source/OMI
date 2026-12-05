@@ -33,7 +33,7 @@ async function run() {
 
   const created = await request(app).post("/api/interviews")
     .set("Authorization", `Bearer ${token}`)
-    .send({ duration: 5, questionCount: 5, category: "technical", difficulty: "medium", language: "en", jobRole: "Software Engineer" });
+    .send({ duration: 30, questionCount: 1, category: "technical", difficulty: "medium", language: "en", jobRole: "Software Engineer" });
   if (created.status !== 201) throw new Error(`interview create failed: ${created.status}`);
   const interview = created.body.data;
 

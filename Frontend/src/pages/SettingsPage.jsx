@@ -27,8 +27,6 @@ import { normalizeOptions } from '../utils/questionData';
 const PREFERENCES = {
   category: 'general',
   difficulty: 'beginner',
-  duration: 15,
-  questionCount: 5,
   style: 'standard',
   mode: 'text',
 };
@@ -76,7 +74,6 @@ export default function SettingsPage() {
     updateCurrentUser,
   } = useAuth();
   const {
-    isOnline,
     pendingCount,
     lastSyncAt,
     syncing,
@@ -106,8 +103,6 @@ export default function SettingsPage() {
 
   const preferences = settings?.interviewPreferences || PREFERENCES;
   const autoSync = settings?.offline?.autoSync !== false;
-  const canDeleteAccount = isAuthenticated && isOnline;
-  const canDeleteAllData = !isAuthenticated || isOnline || import.meta.env.VITE_USE_MOCK === 'true';
   const languageOptions = useMemo(() => [
     { value: Language.ENGLISH, label: t('settings.languageEnglish') },
     { value: Language.TELUGU, label: t('settings.languageTelugu') },
@@ -304,7 +299,7 @@ export default function SettingsPage() {
   };
 
   const deleteAccount = async () => {
-    if (deleteAccountText !== 'DELETE' || !deletePassword || !canDeleteAccount) return;
+    if (deleteAccountText !== 'DELETE' || !deletePassword || !isAuthenticated) return;
     setDeleting(true);
     setOperationError(null);
     try {
@@ -374,8 +369,6 @@ export default function SettingsPage() {
             })),
           ]} />
           <Select label={t('settings.defaultDifficulty')} value={preferences.difficulty} onChange={(event) => setSettings((current) => ({ ...current, interviewPreferences: { ...current.interviewPreferences, difficulty: event.target.value } }))} options={['beginner', 'intermediate', 'advanced'].map((value) => ({ value, label: t(`questionBank.difficulties.${value}`) }))} />
-          <Select label={t('settings.defaultDuration')} value={String(preferences.duration)} onChange={(event) => setSettings((current) => ({ ...current, interviewPreferences: { ...current.interviewPreferences, duration: Number(event.target.value) } }))} options={[5, 10, 15, 30].map((value) => ({ value: String(value), label: t('interviewSetup.minutes', { count: value }) }))} />
-          <Select label={t('settings.defaultQuestionCount')} value={String(preferences.questionCount)} onChange={(event) => setSettings((current) => ({ ...current, interviewPreferences: { ...current.interviewPreferences, questionCount: Number(event.target.value) } }))} options={[5, 10, 15].map((value) => ({ value: String(value), label: t('interviewSetup.questionsCount', { count: value }) }))} />
           <Select label={t('settings.defaultStyle')} value={preferences.style} onChange={(event) => setSettings((current) => ({ ...current, interviewPreferences: { ...current.interviewPreferences, style: event.target.value } }))} options={['friendly', 'standard', 'strict', 'rapid-fire'].map((value) => ({ value, label: t(`interviewSetup.styles.${value}`) }))} />
           <Select label={t('settings.defaultMode')} value={preferences.mode} onChange={(event) => setSettings((current) => ({ ...current, interviewPreferences: { ...current.interviewPreferences, mode: event.target.value } }))} options={[{ value: 'text', label: t('interviewSetup.textMode') }, { value: 'voice', label: t('interviewSetup.voiceMode') }]} />
         </div>
@@ -417,15 +410,13 @@ export default function SettingsPage() {
         <p className="mt-2 text-sm text-muted dark:text-muted-dark">{t('settings.privacyDescription')}</p>
         <div className="mt-4 flex flex-wrap gap-3">
           <Button variant="secondary" loading={exportBusy} onClick={() => { void exportData(); }}><Download aria-hidden="true" className="h-4 w-4" />{t('settings.exportData')}</Button>
-          <Button variant="danger" disabled={!canDeleteAllData} title={!canDeleteAllData ? t('settings.dataDeleteOnlineOnly') : undefined} onClick={() => { setDeleteDataText(''); setDeleteDataOpen(true); }}><Trash2 aria-hidden="true" className="h-4 w-4" />{t('settings.deleteData')}</Button>
+          <Button variant="danger" onClick={() => { setDeleteDataText(''); setDeleteDataOpen(true); }}><Trash2 aria-hidden="true" className="h-4 w-4" />{t('settings.deleteData')}</Button>
           {isAuthenticated && (
-            <Button variant="danger" disabled={!canDeleteAccount} title={!isOnline ? t('settings.accountDeleteOnlineOnly') : undefined} onClick={() => { setDeleteAccountText(''); setDeletePassword(''); setDeleteAccountOpen(true); }}>
+            <Button variant="danger" onClick={() => { setDeleteAccountText(''); setDeletePassword(''); setDeleteAccountOpen(true); }}>
               <Trash2 aria-hidden="true" className="h-4 w-4" />{t('settings.deleteAccount')}
             </Button>
           )}
         </div>
-        {!canDeleteAccount && isAuthenticated && <p className="mt-3 text-sm text-warning">{t('settings.accountDeleteOnlineOnly')}</p>}
-        {!canDeleteAllData && <p className="mt-3 text-sm text-warning">{t('settings.dataDeleteOnlineOnly')}</p>}
       </Card>
 
       <ConfirmDialog
@@ -456,7 +447,7 @@ export default function SettingsPage() {
           <Input label={t('settings.typeDelete')} value={deleteAccountText} onChange={(event) => setDeleteAccountText(event.target.value)} autoComplete="off" />
           <div className="flex justify-end gap-3">
             <Button variant="secondary" disabled={deleting} onClick={() => setDeleteAccountOpen(false)}>{t('common.cancel')}</Button>
-            <Button variant="danger" disabled={deleting || !deletePassword || deleteAccountText !== 'DELETE' || !canDeleteAccount} loading={deleting} onClick={() => { void deleteAccount(); }}>{t('settings.deleteAccountConfirm')}</Button>
+            <Button variant="danger" disabled={deleting || !isAuthenticated || !deletePassword || deleteAccountText !== 'DELETE'} loading={deleting} onClick={() => { void deleteAccount(); }}>{t('settings.deleteAccountConfirm')}</Button>
           </div>
         </div>
       </Modal>

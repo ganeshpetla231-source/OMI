@@ -1,18 +1,13 @@
-export function getSpeechRecognitionConstructor(scope = globalThis) {
-  return scope.SpeechRecognition || scope.webkitSpeechRecognition || null;
-}
-
 export function supportsSpeechRecognition(scope = globalThis) {
-  return Boolean(getSpeechRecognitionConstructor(scope));
+  return Boolean(
+    scope.MediaRecorder
+    && typeof scope.navigator?.mediaDevices?.getUserMedia === 'function'
+    && (scope.AudioContext || scope.webkitAudioContext),
+  );
 }
 
 export function supportsSpeechSynthesis(scope = globalThis) {
-  return Boolean(
-    scope.SpeechSynthesisUtterance
-    && typeof scope.speechSynthesis?.getVoices === 'function'
-    && typeof scope.speechSynthesis?.speak === 'function'
-    && typeof scope.speechSynthesis?.cancel === 'function',
-  );
+  return Boolean(scope.Audio && typeof scope.URL?.createObjectURL === 'function');
 }
 
 export function supportsMicrophone(scope = globalThis) {
@@ -33,12 +28,6 @@ export function getSpeechCapabilities(scope = globalThis) {
     synthesis,
     microphone,
     online,
-    voice: recognition && synthesis && microphone && online,
+    voice: recognition && synthesis && microphone,
   };
-}
-
-export function speechLanguage(language, englishLocale = 'en-IN') {
-  if (language === 'te') return 'te-IN';
-  if (language === 'hi') return 'hi-IN';
-  return ['en-IN', 'en-US'].includes(englishLocale) ? englishLocale : 'en-IN';
 }

@@ -38,12 +38,7 @@ export function OfflineProvider({ children }) {
   }, []);
 
   const checkServer = useCallback(async () => {
-    if (!navigator.onLine) {
-      setIsOnline(false);
-      setIsServerReachable(false);
-      return false;
-    }
-    setIsOnline(true);
+    setIsOnline(navigator.onLine);
     try {
       await apiClient.get('/health', { timeout: 5000 });
       setIsServerReachable(true);
@@ -118,7 +113,7 @@ export function OfflineProvider({ children }) {
     };
     const handleOffline = () => {
       setIsOnline(false);
-      setIsServerReachable(false);
+      void checkServer();
     };
     const handleQueueChanged = () => { void refreshQueue(); };
     const handleStorageWarning = (event) => setStorageWarning(event.detail?.message || t('offline.storageWarning'));
@@ -128,7 +123,6 @@ export function OfflineProvider({ children }) {
     };
     const healthInterval = window.setInterval(() => { void checkServer(); }, 30_000);
     const syncInterval = window.setInterval(() => {
-      if (!navigator.onLine) return;
       void getLocalSettings()
         .then((settings) => settings.offline?.autoSync === false ? false : checkServer())
         .then((reachable) => reachable && processSyncQueue())

@@ -5,7 +5,6 @@ import { AuthContext } from '../context/AuthContext';
 import { LanguageProvider } from '../context/LanguageContext';
 import { interviewsApi } from '../services/api/interviewsApi';
 import { notesApi } from '../services/api/notesApi';
-import { questionsApi } from '../services/api/questionsApi';
 import { resumesApi } from '../services/api/resumesApi';
 import { settingsApi } from '../services/api/settingsApi';
 import InterviewSetupPage from './InterviewSetupPage';
@@ -34,13 +33,6 @@ vi.mock('../hooks/useQuestionOptions', () => ({
     },
     retry: vi.fn(),
   }),
-}));
-
-vi.mock('../services/api/questionsApi', () => ({
-  questionsApi: {
-    list: vi.fn(),
-    generate: vi.fn(),
-  },
 }));
 
 vi.mock('../services/api/notesApi', () => ({
@@ -86,22 +78,12 @@ describe('InterviewSetupPage', () => {
     localStorage.clear();
     sessionStorage.clear();
     vi.clearAllMocks();
-    questionsApi.list.mockImplementation(async (filters = {}) => {
-      const total = filters.category === 'coding' || (filters.language && filters.language !== 'en') ? 0 : 10;
-      return {
-        items: Array.from({ length: Math.min(total, filters.limit || 5) }, (_, index) => ({ id: `question-${index}` })),
-        pagination: { page: 1, limit: filters.limit || 5, total, pages: Math.ceil(total / (filters.limit || 5)) },
-      };
-    });
-    questionsApi.generate.mockResolvedValue({ items: [{ id: 'generated-1' }] });
     notesApi.list.mockResolvedValue({ items: [{ id: 'note-1', title: 'System design notes' }] });
     resumesApi.list.mockResolvedValue([{ id: 'resume-1', originalName: 'profile.pdf' }]);
     settingsApi.get.mockResolvedValue({
       interviewPreferences: {
         category: 'general',
         difficulty: 'beginner',
-        duration: 15,
-        questionCount: 5,
         style: 'standard',
         mode: 'text',
         language: 'en',
@@ -118,7 +100,7 @@ describe('InterviewSetupPage', () => {
     renderSetup();
 
     expect(screen.getByRole('heading', { name: 'Start an interview' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open offline coach' })).toHaveAttribute('href', '/interview/offline');
+    expect(screen.getByRole('link', { name: 'Open offline coach' })).toHaveAttribute('href', '/interview/offline-coach');
   });
 
   it('prefills category, role, and skills from router state', async () => {
@@ -135,16 +117,10 @@ describe('InterviewSetupPage', () => {
   });
 
   it('prefills defaults from saved settings when no route, draft, or profile preferences exist', async () => {
-    questionsApi.list.mockImplementation(async (filters = {}) => ({
-      items: [{ id: `${filters.language}-question` }],
-      pagination: { page: 1, limit: 1, total: 10, pages: 10 },
-    }));
     settingsApi.get.mockResolvedValue({
       interviewPreferences: {
         category: 'technical',
         difficulty: 'advanced',
-        duration: 30,
-        questionCount: 10,
         style: 'friendly',
         mode: 'text',
         language: 'hi',
@@ -154,32 +130,29 @@ describe('InterviewSetupPage', () => {
 
     expect(await screen.findByRole('button', { name: /Technical/ })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(await screen.findByRole('button', { name: '30 minutes' })).toHaveClass('bg-primary');
-    expect(screen.getByRole('button', { name: '10 questions' })).toHaveClass('bg-primary');
-    expect(screen.getByLabelText('Hindi')).toBeChecked();
+    expect(await screen.findByLabelText('Hindi')).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Unlimited — end the interview when you’re ready')).toBeInTheDocument();
   });
 
-  it('blocks the next step when the chosen category and role have no questions', async () => {
+  it('allows the generator to create questions when the selected category has no bank entries', async () => {
     renderSetup();
 
     fireEvent.click(screen.getByRole('button', { name: /Coding/ }));
     await screen.findByDisplayValue('Backend Developer');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('No questions are available for this combination.');
-    expect(screen.getByRole('heading', { name: 'Choose a category' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Choose your practice preferences' })).toBeInTheDocument();
   });
 
-  it('disables languages with no matching questions', async () => {
+  it('allows every supported question language for generated interviews', async () => {
     renderSetup();
     fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
 
     expect(await screen.findByRole('heading', { name: 'Choose your practice preferences' })).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.getByLabelText('Telugu')).toBeDisabled();
-      expect(screen.getByLabelText('Hindi')).toBeDisabled();
-      expect(screen.getByLabelText('English')).toBeEnabled();
-    });
+    expect(screen.getByLabelText('Telugu')).toBeEnabled();
+    expect(screen.getByLabelText('Hindi')).toBeEnabled();
+    expect(screen.getByLabelText('English')).toBeEnabled();
   });
 
   it('restores a saved setup draft after remounting', async () => {
@@ -206,7 +179,6 @@ describe('InterviewSetupPage', () => {
       expect(interviewsApi.create).toHaveBeenCalledWith(expect.objectContaining({
         source: 'notes',
         noteId: 'note-1',
-        questionCount: 5,
       }));
     });
   });
@@ -227,7 +199,6 @@ describe('InterviewSetupPage', () => {
       expect(interviewsApi.create).toHaveBeenCalledWith(expect.objectContaining({
         source: 'resume',
         resumeId: 'resume-1',
-        questionCount: 5,
       }));
     });
   });

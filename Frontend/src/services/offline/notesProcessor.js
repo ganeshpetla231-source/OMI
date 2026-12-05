@@ -150,6 +150,6 @@ export async function generateQuestionsFromResume(resumeId, filters = {}) {
   return {
     items,
     pagination: { page: 1, limit: count, total: items.length, pages: items.length ? 1 : 0 },
-    offline: false,
+    offline: true,
   };
 }

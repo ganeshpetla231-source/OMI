@@ -70,7 +70,7 @@ describe('reportsApi', () => {
       filename: 'practice report.pdf',
       offline: false,
     });
-    expect(apiClient.get).toHaveBeenCalledWith('/reports/server-report/pdf', { responseType: 'blob' });
+    expect(apiClient.get).toHaveBeenCalledWith('/reports/server-report/download', { responseType: 'blob' });
   });
 
   it('caches online report details so they remain available offline', async () => {

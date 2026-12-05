@@ -100,7 +100,7 @@ describe('notes API and offline question generation', () => {
       language: 'en',
       questionCount: 5,
     });
-    expect(interview.questions).toHaveLength(5);
+    expect(interview.questions).toHaveLength(1);
     expect(interview.questions[0]).toMatchObject({ source: 'notes', skill: 'Web development' });
   });
 });

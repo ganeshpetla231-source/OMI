@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 import { useTranslation } from '../context/LanguageContext';
+import { localServiceUrl } from '../utils/localServiceUrl';
 
-const offlineCoachUrl = import.meta.env.VITE_OFFLINE_COACH_URL || 'http://127.0.0.1:4174/';
+const offlineCoachUrl = localServiceUrl(import.meta.env.VITE_OFFLINE_COACH_URL || 'http://127.0.0.1:4174/');
 
 export default function OfflineInterviewCoachPage() {
   const { t } = useTranslation();

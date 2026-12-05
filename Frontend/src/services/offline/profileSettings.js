@@ -10,8 +10,6 @@ export const DEFAULT_SETTINGS = {
   interviewPreferences: {
     category: 'general',
     difficulty: 'beginner',
-    duration: 15,
-    questionCount: 5,
     style: 'standard',
     mode: 'text',
   },
@@ -42,13 +40,16 @@ export async function saveLocalProfile(updates) {
 }
 
 function mergeSettings(current, updates) {
+  const interviewPreferences = {
+    ...current.interviewPreferences,
+    ...(updates.interviewPreferences || {}),
+  };
+  delete interviewPreferences.duration;
+  delete interviewPreferences.questionCount;
   return {
     ...current,
     ...updates,
-    interviewPreferences: {
-      ...current.interviewPreferences,
-      ...(updates.interviewPreferences || {}),
-    },
+    interviewPreferences,
     offline: { ...current.offline, ...(updates.offline || {}) },
     notifications: { ...current.notifications, ...(updates.notifications || {}) },
   };

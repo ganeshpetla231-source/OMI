@@ -25,10 +25,7 @@ const createInterview = asyncHandler(async (req, res) => {
     return sendSuccess(res, 200, "Existing interview returned", result.interview.toJSON());
   }
 
-  const message = result.fewerQuestions
-    ? `Interview created with ${result.interview.questions.length} of ${setup.questionCount} questions`
-    : "Interview created";
-  return sendCreated(res, message, result.interview.toJSON());
+  return sendCreated(res, "Interview created. New questions are generated as you go.", result.interview.toJSON());
 });
 
 const listInterviews = asyncHandler(async (req, res) => {
@@ -71,6 +68,15 @@ const completeInterview = asyncHandler(async (req, res) => {
   return sendSuccess(res, 200, "Interview completed", interview.toJSON());
 });
 
+const generateNextQuestion = asyncHandler(async (req, res) => {
+  const interview = await interviewService.generateNextQuestion(
+    req.user.id,
+    req.params.id,
+    Number(req.body.afterQuestionIndex)
+  );
+  return sendSuccess(res, 200, "Next interview question generated", interview.toJSON());
+});
+
 module.exports = {
   createInterview,
   listInterviews,
@@ -80,5 +86,6 @@ module.exports = {
   startInterview,
   pauseInterview,
   resumeInterview,
-  completeInterview
+  completeInterview,
+  generateNextQuestion
 };

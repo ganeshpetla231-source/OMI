@@ -6,7 +6,6 @@ import { enqueueSyncOperation } from '../offline/syncQueue';
 function localOnly() {
   return localStorage.getItem(GUEST_MODE_KEY) === 'true'
     || !getStoredToken()
-    || !navigator.onLine
     || import.meta.env.VITE_USE_MOCK === 'true';
 }
 
@@ -70,9 +69,6 @@ export const mockSettingsApi = {
 };
 
 async function call(method, args) {
-  if (method === 'deleteData' && shouldQueueLocalChanges() && !navigator.onLine) {
-    throw new Error('Connect to the internet before deleting your server data.');
-  }
   if (localOnly()) return method === 'update'
     ? updateLocally(args[0], true)
     : mockSettingsApi[method](...args);

@@ -3,6 +3,7 @@ import fsPromises from 'node:fs/promises';
 import express from 'express';
 import multer from 'multer';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { randomUUID } from 'node:crypto';
 import { AppError } from './errors.js';
 import { config } from './env.js';
@@ -121,11 +122,16 @@ export function createApp({
     }
   });
 
+  app.get('/api/speech/health', async (_request, response) => {
+    response.json(await speech.capabilities());
+  });
+
   app.post('/api/speech/transcribe', streamSpeechAudio, async (request, response) => {
     if (!request.file || request.file.size < 44) {
       await removeUpload(request.file?.path);
       throw new AppError(400, 'INVALID_AUDIO_UPLOAD', 'The recorded audio is empty or incomplete.');
     }
+    let transcript;
     try {
       const handle = await fsPromises.open(request.file.path, 'r');
       let header;
@@ -141,11 +147,11 @@ export function createApp({
       if (header.toString('ascii', 0, 4) !== 'RIFF' || header.toString('ascii', 8, 12) !== 'WAVE') {
         throw new AppError(415, 'INVALID_AUDIO_FORMAT', 'The recorded audio must be a valid WAV file.');
       }
-      const transcript = await speech.transcribe(request.file.path);
-      response.json({ transcript });
+      transcript = await speech.transcribe(request.file.path);
     } finally {
       await removeUpload(request.file.path);
     }
+    response.json({ transcript });
   });
 
   app.post('/api/speech/synthesize', async (request, response) => {
@@ -286,7 +292,7 @@ export function createApp({
         ? [
             {
               role: 'system',
-              content: 'Answer using only the supplied PDF excerpts. Be concise and use these headings: Short answer, Steps, Example, General knowledge (outside the PDF). If the excerpts do not answer the question, say the PDF does not contain the answer; put any optional outside facts under General knowledge and label them clearly. Never invent PDF facts or page numbers.'
+              content: 'Answer the question using only the supplied PDF excerpts. Give a direct, concise response in simple English. If the excerpts do not contain the answer, say the PDF does not contain enough information. Do not add general knowledge, infer unsupported facts, repeat unrelated excerpts, or invent citations.'
             },
             { role: 'user', content: `Question: ${question}\n\nPDF excerpts:\n${context}` }
           ]
@@ -294,7 +300,7 @@ export function createApp({
             {
               role: 'system',
               content: document
-                ? 'The selected PDF excerpts do not sufficiently match the question. Say that the PDF does not contain enough information, then answer only under a clearly labeled “General knowledge (may be wrong)” section. Use headings: Short answer, Steps, Example, General knowledge (may be wrong).'
+                ? 'The selected PDF does not contain enough relevant information to answer the question. Say so plainly. Do not guess or add general knowledge.'
                 : 'Answer from general knowledge only. Use headings: Short answer, Steps, Example, General knowledge (may be wrong). Clearly say the answer may be wrong because it is not grounded in a provided PDF.'
             },
             { role: 'user', content: question }
@@ -435,6 +441,7 @@ export function createApp({
         const finished = interview.status === 'completed';
         return response.json({
           feedback: previousTurn.feedback,
+          responseTimeMs: previousTurn.responseTimeMs ?? null,
           answeredQuestionIndex: requestedIndex,
           nextQuestionIndex: finished ? null : interview.questionIndex,
           totalQuestions: null,
@@ -472,6 +479,7 @@ export function createApp({
       .flatMap((turn) => turn.feedback.missing)
       .map((item) => item.trim())
       .filter(Boolean))];
+    const responseStartedAt = performance.now();
     const feedback = await evaluateInterviewAnswer(ollama, {
       topic: interview.topic,
       difficulty: interview.difficulty,
@@ -484,6 +492,7 @@ export function createApp({
       round: interview.round || 1,
       coverageComplete: Boolean(interview.coverageComplete)
     });
+    const responseTimeMs = Math.max(0, Math.round(performance.now() - responseStartedAt));
 
     const wasCoverageComplete = Boolean(interview.coverageComplete);
     interview.coverageComplete = wasCoverageComplete || feedback.coverage_complete;
@@ -500,6 +509,7 @@ export function createApp({
       question: pendingTurn.question,
       answer: pendingTurn.answer,
       feedback,
+      responseTimeMs,
       sourcePages: pendingTurn.sourcePages
     });
     delete interview.pendingTurn;
@@ -508,6 +518,7 @@ export function createApp({
     await interviewStorage.save(interview);
     response.json({
       feedback,
+      responseTimeMs,
       answeredQuestionIndex: pendingTurn.questionIndex,
       nextQuestionIndex: interview.questionIndex,
       totalQuestions: null,

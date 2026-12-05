@@ -34,10 +34,12 @@ test('streamed Qwen reasoning is withheld and only the answer is emitted', async
 });
 
 test('ordinary streamed content without thinking markers is preserved', async () => {
-  const fetchImpl = async (url) => {
+  let requestBody;
+  const fetchImpl = async (url, options) => {
     if (url.endsWith('/api/tags')) {
       return new Response(JSON.stringify({ models: [{ name: 'qwen3:4b' }] }));
     }
+    requestBody = JSON.parse(options.body);
     return responseForChunks([
       { message: { content: 'A normal ' } },
       { message: { content: 'answer.' }, done: true }
@@ -49,6 +51,7 @@ test('ordinary streamed content without thinking markers is preserved', async ()
   await client.streamChat([{ role: 'user', content: 'Question?' }], (token) => tokens.push(token));
 
   assert.equal(tokens.join(''), 'A normal answer.');
+  assert.deepEqual(requestBody.options, { num_predict: 512 });
 });
 
 test('non-streamed chat returns only content after the Qwen reasoning marker', async () => {
@@ -65,4 +68,28 @@ test('non-streamed chat returns only content after the Qwen reasoning marker', a
   const result = await client.chat([{ role: 'user', content: 'Generate one question.' }]);
 
   assert.equal(result, '{"question":"A valid question?"}');
+});
+
+test('question embeddings are cached locally and returned as independent vectors', async () => {
+  let tagRequests = 0;
+  let embeddingRequests = 0;
+  const fetchImpl = async (url, options) => {
+    if (url.endsWith('/api/tags')) {
+      tagRequests += 1;
+      return new Response(JSON.stringify({ models: [{ name: 'nomic-embed-text' }] }));
+    }
+    embeddingRequests += 1;
+    const { input } = JSON.parse(options.body);
+    return new Response(JSON.stringify({
+      embeddings: input.map((text) => [text.length, 1])
+    }));
+  };
+  const client = createOllamaClient({ baseUrl: 'http://127.0.0.1:11434', fetchImpl });
+  const [first] = await client.embed(['A repeated interview question?']);
+  first[0] = 0;
+  const [cached] = await client.embed(['A repeated interview question?']);
+
+  assert.equal(tagRequests, 1);
+  assert.equal(embeddingRequests, 1);
+  assert.equal(cached[0], 'A repeated interview question?'.length);
 });

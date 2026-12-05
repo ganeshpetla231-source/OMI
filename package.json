@@ -5,7 +5,8 @@
     "dev": "node scripts/dev.js",
     "dev:frontend": "npm --prefix Frontend run dev",
     "dev:backend": "npm --prefix Backend run dev",
-    "test": "npm --prefix Backend test && npm --prefix Frontend test",
+    "test": "npm --prefix Backend test && npm --prefix Frontend test && npm --prefix project test",
+    "test:offline": "npm --prefix Frontend run test:offline",
     "build": "npm --prefix Frontend run build"
   }
 }

@@ -4,7 +4,7 @@ import { createWorker } from 'tesseract.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_FILE_BYTES = 500 * 1024 * 1024;
 const MAX_PAGES = 100;
 const OCR_ASSETS = '/assets';
 
@@ -13,7 +13,7 @@ export async function extractPdf(file, onProgress = () => {}) {
     throw new Error('Please choose a PDF file.');
   }
   if (file.size > MAX_FILE_BYTES) {
-    throw new Error('PDF is too large. Maximum file size is 25 MB.');
+    throw new Error('PDF is too large. Maximum file size is 500 MB.');
   }
 
   let loadingTask;

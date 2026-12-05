@@ -83,8 +83,6 @@ describe('SettingsPage', () => {
       interviewPreferences: {
         category: 'general',
         difficulty: 'beginner',
-        duration: 15,
-        questionCount: 5,
         style: 'standard',
         mode: 'text',
       },
@@ -94,7 +92,7 @@ describe('SettingsPage', () => {
       language: updates.language || 'en',
       theme: updates.theme || 'system',
       interviewPreferences: updates.interviewPreferences || {
-        category: 'general', difficulty: 'beginner', duration: 15, questionCount: 5, style: 'standard', mode: 'text',
+        category: 'general', difficulty: 'beginner', style: 'standard', mode: 'text',
       },
       offline: updates.offline || { autoSync: true },
     }));

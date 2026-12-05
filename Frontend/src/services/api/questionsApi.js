@@ -11,7 +11,7 @@ import {
   listLocalQuestions,
   randomLocalQuestions,
 } from '../offline/localQuestions';
-import { GUEST_MODE_KEY } from '../../utils/authStorage';
+import { GUEST_MODE_KEY, getStoredToken } from '../../utils/authStorage';
 import { generateQuestionsFromNote, generateQuestionsFromResume } from '../offline/notesProcessor';
 
 function listParams(filters = {}) {
@@ -50,7 +50,7 @@ function normalizeListResponse(response) {
 
 function shouldUseLocal() {
   return localStorage.getItem(GUEST_MODE_KEY) === 'true'
-    || (typeof navigator !== 'undefined' && !navigator.onLine);
+    || !getStoredToken();
 }
 
 async function useRealOrFallback(request, localFallback) {
@@ -134,11 +134,7 @@ const localQuestionsApi = {
     return { items: await getLocalSkills(filters), offline: true };
   },
   async generate(filters = {}) {
-    if (filters.resumeId) {
-      const error = new Error('Resume-based questions need an internet connection and server-side extraction.');
-      error.code = 'RESUME_ONLINE_REQUIRED';
-      throw error;
-    }
+    if (filters.resumeId) return generateQuestionsFromResume(filters.resumeId, filters);
     if (filters.noteId) return generateQuestionsFromNote(filters.noteId, filters);
     const result = await listLocalQuestions({ ...filters, page: 1, limit: filters.count || 5 });
     if (!result.items.length) {

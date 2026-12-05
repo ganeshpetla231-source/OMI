@@ -6,7 +6,6 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ErrorState } from '../components/ui/ErrorState';
 import { Modal } from '../components/ui/Modal';
-import { ProgressBar } from '../components/ui/ProgressBar';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Textarea } from '../components/ui/Textarea';
 import { useTranslation } from '../context/LanguageContext';
@@ -15,7 +14,6 @@ import { InterviewProvider } from '../context/InterviewContext';
 import { useInterview } from '../hooks/useInterview';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { ROUTES } from '../config/routes';
 import { countFillerWords } from '../utils/voiceMetrics';
 
@@ -65,7 +63,6 @@ function InterviewSession() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const navigate = useNavigate();
-  const online = useOnlineStatus();
   const {
     interview,
     questions,
@@ -85,10 +82,8 @@ function InterviewSession() {
     requiresResume,
     elapsedSeconds,
     questionElapsedSeconds,
-    overallRemainingSeconds,
     answeredCount,
     skippedCount,
-    progress,
     setAnswerText,
     submitAnswer,
     skip,
@@ -117,18 +112,11 @@ function InterviewSession() {
   });
   const [hint, setHint] = useState('');
   const [finishConfirmation, setFinishConfirmation] = useState(false);
-  const [timeUp, setTimeUp] = useState(false);
-  const [timeUpError, setTimeUpError] = useState(null);
-  const [timerAnnouncement, setTimerAnnouncement] = useState('');
   const [speechReady, setSpeechReady] = useState(false);
   const [microphoneError, setMicrophoneError] = useState(null);
   const [showMicrophoneHelp, setShowMicrophoneHelp] = useState(false);
   const [starFields, setStarFields] = useState(() => parseStarAnswer(currentAnswer?.answerText));
   const textareaRef = useRef(null);
-  const lastAnnouncement = useRef(overallRemainingSeconds);
-  const autoAdvanceKey = useRef(null);
-  const autoFinishRef = useRef(null);
-  const finishRef = useRef(finish);
 
   const active = interview?.status === 'in_progress' || interview?.status === 'paused';
   const shouldBlockNavigation = useCallback(({ currentLocation, nextLocation }) => (
@@ -154,17 +142,8 @@ function InterviewSession() {
     setHint('');
   }, [currentIndex]);
 
-  const isPractice = interview?.practiceType === 'practice';
+  const isPractice = true;
   const isStrict = interview?.style === 'strict';
-  const showOverallTimer = !isPractice;
-  const questionTimerEnabled = interview?.practiceType === 'timed' || interview?.style === 'rapid-fire';
-  const questionLimit = interview?.style === 'rapid-fire'
-    ? Math.min(Number(currentQuestion?.timeLimitSeconds) || 45, 45)
-    : Number(currentQuestion?.timeLimitSeconds) || Math.ceil((Number(interview?.duration) || 15) * 60 / Math.max(1, questions.length));
-  const questionRemaining = Math.max(0, questionLimit - questionElapsedSeconds);
-  const totalDurationSeconds = (Number(interview?.duration) || 0) * 60;
-  const remainingRatio = totalDurationSeconds ? overallRemainingSeconds / totalDurationSeconds : 1;
-  const timerTone = remainingRatio <= 0.1 ? 'text-danger' : remainingRatio <= 0.2 ? 'text-warning' : 'text-slate-800 dark:text-slate-100';
   const answerText = currentAnswer?.answerText || '';
   const isVoice = interview?.mode === 'voice';
   const fillerCount = countFillerWords(isVoice ? speechRecognition.transcript || answerText : answerText);
@@ -179,10 +158,11 @@ function InterviewSession() {
     setAnswerText(composeStarAnswer(updated), { source: 'text' });
   };
 
-  const voiceAnswer = () => {
-    const stopped = speechRecognition.listening ? speechRecognition.stop() : null;
-    const transcript = stopped?.transcript ?? speechRecognition.transcript;
-    const spokenAnswer = currentAnswer?.source === 'voice' || speechRecognition.listening;
+  const voiceAnswer = async () => {
+    const wasRecording = speechRecognition.listening;
+    const stopped = await speechRecognition.stop();
+    const transcript = stopped.transcript || speechRecognition.transcript;
+    const spokenAnswer = currentAnswer?.source === 'voice' || wasRecording;
     return {
       answerText: spokenAnswer ? transcript || answerText : answerText,
       source: spokenAnswer ? 'voice' : 'text',
@@ -192,14 +172,6 @@ function InterviewSession() {
       timeTakenSeconds: questionElapsedSeconds,
     };
   };
-
-  useEffect(() => {
-    finishRef.current = async () => finish({
-      answerOverride: interview?.mode === 'voice' && (answerText || speechRecognition.transcript)
-        ? { ...voiceAnswer(), questionIndex: currentIndex }
-        : undefined,
-    });
-  }, [answerText, currentAnswer?.source, currentIndex, finish, interview?.mode, questionElapsedSeconds, speechRecognition]);
 
   useEffect(() => {
     if (!loading && interview?.mode === 'voice') {
@@ -215,7 +187,7 @@ function InterviewSession() {
   useEffect(() => {
     if (interview?.mode !== 'voice' || interview.status !== 'in_progress' || requiresResume || !currentQuestion) {
       speechSynthesis.cancel();
-      speechRecognition.stop();
+      void speechRecognition.stop();
       setSpeechReady(false);
       return undefined;
     }
@@ -223,12 +195,12 @@ function InterviewSession() {
     setSpeechReady(false);
     setMicrophoneError(null);
     void speechSynthesis.speak(currentQuestion.text).then((spoken) => {
-      if (!cancelled) setSpeechReady(Boolean(spoken) || !speechSynthesis.voiceAvailable);
+      if (!cancelled) setSpeechReady(Boolean(spoken));
     });
     return () => {
       cancelled = true;
       speechSynthesis.cancel();
-      speechRecognition.stop();
+      void speechRecognition.stop();
     };
   }, [
     currentIndex,
@@ -244,7 +216,7 @@ function InterviewSession() {
   ]);
 
   useEffect(() => {
-    if (interview?.mode === 'voice' && speechRecognition.listening) {
+    if (interview?.mode === 'voice' && (speechRecognition.listening || speechRecognition.transcript)) {
       setAnswerText(speechRecognition.transcript, {
         source: 'voice',
         voiceMetrics: speechRecognition.voiceMetrics,
@@ -254,15 +226,9 @@ function InterviewSession() {
 
   const startRecording = async () => {
     setMicrophoneError(null);
-    if (!online) {
-      setMicrophoneError(new Error(t('interview.voiceErrors.network')));
-      return;
-    }
     if (!speechReady || speechSynthesis.speaking) return;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach((track) => track.stop());
-      const started = speechRecognition.start();
+      const started = await speechRecognition.start();
       if (!started) setMicrophoneError(new Error(t(`interview.speechErrors.${speechRecognition.error || 'unknown'}`)));
     } catch (error) {
       const errorKey = error?.name === 'NotAllowedError' || error?.name === 'SecurityError'
@@ -280,7 +246,7 @@ function InterviewSession() {
       await startRecording();
       return;
     }
-    const recorded = speechRecognition.stop();
+    const recorded = await speechRecognition.stop();
     setAnswerText(recorded.transcript, { source: 'voice', voiceMetrics: recorded.voiceMetrics });
   };
 
@@ -293,95 +259,22 @@ function InterviewSession() {
   const repeatQuestion = async () => {
     setSpeechReady(false);
     const spoken = await speechSynthesis.speak(currentQuestion?.text || '');
-    setSpeechReady(Boolean(spoken) || !speechSynthesis.voiceAvailable);
+    setSpeechReady(Boolean(spoken));
   };
 
-  useEffect(() => {
-    if (!showOverallTimer || interview?.status !== 'in_progress') {
-      lastAnnouncement.current = overallRemainingSeconds;
-      return;
-    }
-    if (lastAnnouncement.current > 60 && overallRemainingSeconds <= 60 && overallRemainingSeconds > 10) {
-      setTimerAnnouncement(t('interview.oneMinuteAnnouncement'));
-    } else if (lastAnnouncement.current > 10 && overallRemainingSeconds <= 10 && overallRemainingSeconds > 0) {
-      setTimerAnnouncement(t('interview.tenSecondAnnouncement'));
-    }
-    lastAnnouncement.current = overallRemainingSeconds;
-  }, [interview?.status, overallRemainingSeconds, showOverallTimer, t]);
-
-  useEffect(() => {
-    if (!showOverallTimer || interview?.status !== 'in_progress' || overallRemainingSeconds > 0) return undefined;
-    if (autoFinishRef.current) return undefined;
-    setTimeUp(true);
-    autoFinishRef.current = window.setTimeout(() => {
-      autoFinishRef.current = null;
-      void finishRef.current().catch((error) => setTimeUpError(error));
-    }, 5000);
-    return () => {
-      if (interview?.status !== 'in_progress') {
-        window.clearTimeout(autoFinishRef.current);
-        autoFinishRef.current = null;
-      }
-    };
-  }, [interview?.status, overallRemainingSeconds, showOverallTimer]);
-
-  useEffect(() => () => {
-    if (autoFinishRef.current) window.clearTimeout(autoFinishRef.current);
-  }, []);
-
-  useEffect(() => {
-    if (!questionTimerEnabled || interview?.status !== 'in_progress' || questionRemaining > 0 || !currentQuestion) return undefined;
-    const key = `${currentIndex}:${currentQuestion.questionId}`;
-    if (autoAdvanceKey.current === key) return undefined;
-    autoAdvanceKey.current = key;
-    void (async () => {
-      try {
-        const voicePayload = interview?.mode === 'voice' ? voiceAnswer() : {};
-        await submitAnswer({
-          status: 'answered',
-          ...voicePayload,
-          answerText: voicePayload.answerText ?? answerText,
-          timeTakenSeconds: questionLimit,
-        });
-        if (currentIndex < questions.length - 1) {
-          await next();
-        } else {
-          setFinishConfirmation(true);
-        }
-      } catch (error) {
-        setTimeUpError(error);
-      }
-    })();
-    return undefined;
-  }, [
-    answerText,
-    currentIndex,
-    currentQuestion,
-    interview?.mode,
-    interview?.status,
-    next,
-    questionLimit,
-    questionRemaining,
-    questionTimerEnabled,
-    questions.length,
-    submitAnswer,
-  ]);
-
   const submitAndNext = async () => {
-    const voicePayload = interview?.mode === 'voice' ? voiceAnswer() : {};
+    const voicePayload = interview?.mode === 'voice' ? await voiceAnswer() : {};
     await submitAnswer(voicePayload);
-    if (currentIndex < questions.length - 1) await next();
-    else setFinishConfirmation(true);
+    await next();
   };
 
   const skipCurrent = async () => {
-    const voicePayload = interview?.mode === 'voice' ? voiceAnswer() : {};
-    const moved = await skip(voicePayload);
-    if (!moved && currentIndex === questions.length - 1) setFinishConfirmation(true);
+    const voicePayload = interview?.mode === 'voice' ? await voiceAnswer() : {};
+    await skip(voicePayload);
   };
 
   const confirmFinish = async () => {
-    const voicePayload = interview?.mode === 'voice' && answerText ? voiceAnswer() : undefined;
+    const voicePayload = interview?.mode === 'voice' && answerText ? await voiceAnswer() : undefined;
     await finish({
       answerOverride: voicePayload ? { ...voicePayload, questionIndex: currentIndex } : undefined,
     });
@@ -389,7 +282,7 @@ function InterviewSession() {
   };
 
   const pauseInterview = async () => {
-    const voicePayload = interview?.mode === 'voice' ? voiceAnswer() : undefined;
+    const voicePayload = interview?.mode === 'voice' ? await voiceAnswer() : undefined;
     await pause({
       answerOverride: voicePayload ? { ...voicePayload, questionIndex: currentIndex } : undefined,
     });
@@ -472,7 +365,6 @@ function InterviewSession() {
     );
   }
 
-  const isLastQuestion = currentIndex === questions.length - 1;
   const showHintButton = !isStrict && (isPractice || interview.style === 'friendly');
   const hintValue = currentQuestion?.keywords?.[0] || currentQuestion?.evaluationCriteria?.[0] || t('interview.noHint');
 
@@ -528,28 +420,20 @@ function InterviewSession() {
           <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-950 dark:text-white">{t('interview.title')}</h1>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {showOverallTimer ? (
-            <div className={`rounded-lg bg-slate-100 px-3 py-2 text-lg font-bold tabular-nums dark:bg-slate-800 ${timerTone}`} aria-label={t('interview.timeRemaining')}>
-              {formatTime(overallRemainingSeconds)}
-            </div>
-          ) : <Badge>{t('interview.practiceNoTimer')}</Badge>}
+          <Badge>{t('interview.practiceNoTimer')}</Badge>
           {timerControls}
         </div>
       </header>
 
-      <p className="sr-only" aria-live="polite">{timerAnnouncement}</p>
-      {timeUp && <p role="status" className="mb-4 rounded-lg bg-danger-light p-3 text-sm text-danger">{t('interview.timeIsUp')}</p>}
-      {timeUpError && <p role="alert" className="mb-4 text-sm text-danger">{timeUpError.message}</p>}
       {storageError && <p role="alert" className="mb-4 rounded-lg bg-warning-light p-3 text-sm">{t('interview.storageError')} {storageError.message}</p>}
       {actionError && <p role="alert" className="mb-4 rounded-lg bg-danger-light p-3 text-sm text-danger">{actionError.message}</p>}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <p className="font-medium">{t('interview.questionNumber', { number: currentIndex + 1, total: questions.length })}</p>
+        <p className="font-medium">{t('interview.questionCounter', { number: currentIndex + 1 })}</p>
         <div className="flex items-center gap-3 text-sm">
-          {questionTimerEnabled && <span className={questionRemaining <= 10 ? 'font-semibold text-danger' : 'tabular-nums'}>{t('interview.questionTimeRemaining')} {formatTime(questionRemaining)}</span>}
+          <span>{t('interview.unlimitedQuestionHint')}</span>
           <span aria-live="polite">{savedOnDevice ? t('interview.savedOnDevice') : t(`interview.saveStates.${saveStatus}`)}</span>
         </div>
       </div>
-      <ProgressBar value={progress} label={t('interview.progress')} />
 
       {interview.status === 'paused' ? (
         <Card className="mt-5 text-center">
@@ -590,16 +474,13 @@ function InterviewSession() {
               <div className="flex flex-wrap gap-3">
                 <Button
                   disabled={!speechRecognition.supported
-                    || !online
                     || !speechReady
                     || speechSynthesis.speaking
                     || interview.status !== 'in_progress'
                     || (currentAnswer?.source === 'text' && Boolean(answerText))}
                   onClick={() => { void toggleRecording(); }}
                   aria-pressed={speechRecognition.listening}
-                  title={!online
-                    ? t('interview.voiceNeedsInternet')
-                    : currentAnswer?.source === 'text' && answerText
+                  title={currentAnswer?.source === 'text' && answerText
                       ? t('interview.clearTypedToRecord')
                       : undefined}
                 >
@@ -617,18 +498,23 @@ function InterviewSession() {
                 <Button variant="ghost" onClick={() => setShowMicrophoneHelp(true)}>{t('interview.microphoneHelpButton')}</Button>
               </div>
               <p className="mt-3 text-sm text-muted dark:text-muted-dark">
-                {t(speechRecognition.listening ? 'interview.recording' : speechReady ? 'interview.voiceReady' : 'interview.waitingForSpeech')}
+                {t(speechRecognition.listening
+                  ? 'interview.recording'
+                  : speechRecognition.transcribing
+                    ? 'interview.transcribing'
+                    : speechReady
+                      ? 'interview.voiceReady'
+                      : 'interview.waitingForSpeech')}
               </p>
               <p className="mt-1 text-xs text-muted dark:text-muted-dark">{t('interview.voicePrivacy')}</p>
-              {!online && <p role="status" className="mt-3 text-sm text-warning">{t('interview.voiceNeedsInternet')}</p>}
               {!speechRecognition.supported && (
                 <p role="status" className="mt-3 flex items-start gap-2 text-sm text-warning">
                   <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
                   {t('interview.speechErrors.unsupported')}
                 </p>
               )}
-              {speechSynthesis.error && <p role="status" className="mt-3 text-sm text-warning">{t(`interview.speechErrors.${speechSynthesis.error}`)}</p>}
-              {speechRecognition.error && <p role="alert" className="mt-3 text-sm text-danger">{t(`interview.speechErrors.${speechRecognition.error}`)}</p>}
+              {speechSynthesis.error && <p role="status" className="mt-3 text-sm text-warning">{speechSynthesis.errorMessage || t(`interview.speechErrors.${speechSynthesis.error}`)}</p>}
+              {speechRecognition.error && <p role="alert" className="mt-3 text-sm text-danger">{speechRecognition.errorMessage || t(`interview.speechErrors.${speechRecognition.error}`)}</p>}
               {microphoneError && <p role="alert" className="mt-3 text-sm text-danger">{microphoneError.message || t('interview.microphoneHelp')}</p>}
               {speechRecognition.voiceMetrics && speechRecognition.transcript && (
                 <p className="mt-2 text-sm">{t('interview.voiceMetricSummary', {
@@ -717,7 +603,7 @@ function InterviewSession() {
               </Button>
             </div>
             <Button disabled={interview.status !== 'in_progress'} onClick={() => { void submitAndNext().catch(() => undefined); }}>
-              <Send aria-hidden="true" className="h-4 w-4" />{t(isLastQuestion ? 'interview.submitAndFinish' : 'interview.submitAndNext')}
+              <Send aria-hidden="true" className="h-4 w-4" />{t('interview.submitAndNext')}
             </Button>
           </div>
           {interview.style === 'friendly' && <p className="mt-4 text-sm text-success">{t('interview.encouragement')}</p>}

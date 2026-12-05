@@ -15,6 +15,11 @@ function positiveInteger(value, fallback) {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+const maxPdfMb = positiveInteger(process.env.MAX_PDF_MB, 500);
+if (maxPdfMb < 500) {
+  throw new Error('MAX_PDF_MB must be at least 500');
+}
+
 export const config = {
   projectRoot,
   dataDir: path.join(projectRoot, 'data'),
@@ -23,7 +28,7 @@ export const config = {
   ollamaBaseUrl: ollamaUrl.origin,
   chatModel: process.env.OLLAMA_CHAT_MODEL || 'qwen3:4b',
   embeddingModel: process.env.OLLAMA_EMBED_MODEL || 'nomic-embed-text',
-  maxPdfMb: positiveInteger(process.env.MAX_PDF_MB, 150),
+  maxPdfMb,
   maxPdfPages: positiveInteger(process.env.MAX_PDF_PAGES, 2000),
   maxSpeechSegmentMb: positiveInteger(process.env.MAX_SPEECH_SEGMENT_MB, 15),
   whisperExecutable: path.resolve(projectRoot, process.env.WHISPER_EXECUTABLE || 'runtime/whisper/whisper-cli.exe'),

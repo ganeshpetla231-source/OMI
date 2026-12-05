@@ -1,19 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   getSpeechCapabilities,
-  speechLanguage,
 } from './speechCapabilities';
 
 describe('speech capabilities', () => {
-  it('requires speech APIs, microphone access, and connectivity for voice mode', () => {
+  it('requires local recording, audio playback, and microphone access but not internet', () => {
     const scope = {
-      SpeechRecognition: function SpeechRecognition() {},
-      SpeechSynthesisUtterance: function SpeechSynthesisUtterance() {},
-      speechSynthesis: {
-        getVoices() {},
-        speak() {},
-        cancel() {},
-      },
+      MediaRecorder: function MediaRecorder() {},
+      AudioContext: function AudioContext() {},
+      Audio: function Audio() {},
+      URL: { createObjectURL() {} },
       navigator: {
         onLine: true,
         mediaDevices: { getUserMedia() {} },
@@ -27,13 +23,7 @@ describe('speech capabilities', () => {
       online: true,
       voice: true,
     });
-    expect(getSpeechCapabilities({ ...scope, navigator: { ...scope.navigator, onLine: false } }).voice).toBe(false);
-  });
-
-  it('maps supported languages to browser speech locales', () => {
-    expect(speechLanguage('te')).toBe('te-IN');
-    expect(speechLanguage('hi')).toBe('hi-IN');
-    expect(speechLanguage('en', 'en-US')).toBe('en-US');
-    expect(speechLanguage('en', 'fr-FR')).toBe('en-IN');
+    expect(getSpeechCapabilities({ ...scope, navigator: { ...scope.navigator, onLine: false } }))
+      .toMatchObject({ online: false, voice: true });
   });
 });

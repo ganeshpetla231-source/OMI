@@ -34,7 +34,7 @@
         {"name":"Generate Questions","request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}],"url":"{{baseUrl}}/api/questions/generate","body":{"mode":"raw","raw":"{\"count\":5,\"category\":\"technical\",\"difficulty\":\"medium\",\"language\":\"en\"}"}}},
         {
           "name":"Create Interview",
-          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}],"url":"{{baseUrl}}/api/interviews","body":{"mode":"raw","raw":"{\"duration\":5,\"questionCount\":5,\"category\":\"technical\",\"difficulty\":\"medium\",\"language\":\"en\",\"jobRole\":\"Software Engineer\"}"}},
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}],"url":"{{baseUrl}}/api/interviews","body":{"mode":"raw","raw":"{\"duration\":30,\"questionCount\":1,\"category\":\"technical\",\"difficulty\":\"medium\",\"language\":\"en\",\"jobRole\":\"Software Engineer\"}"}},
           "event":[{"listen":"test","script":{"exec":["const body=pm.response.json(); pm.collectionVariables.set('interviewId',body.data.id); if(body.data.questions&&body.data.questions.length){pm.collectionVariables.set('answerQuestionId',body.data.questions[0].questionId);} pm.test('Interview created',()=>pm.response.to.have.status(201));"]}}]
         },
         {"name":"Start Interview","request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":"{{baseUrl}}/api/interviews/{{interviewId}}/start"}},

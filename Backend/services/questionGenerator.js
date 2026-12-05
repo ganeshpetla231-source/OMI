@@ -1,6 +1,161 @@
 const mongoose = require("mongoose");
+const { randomUUID } = require("node:crypto");
 const Question = require("../models/Question");
+const env = require("../config/env");
+const ApiError = require("../utils/ApiError");
 const { extractTopics, extractDefinitions, extractKeywords } = require("./notesProcessor");
+
+function validGeneratedQuestion(value) {
+  return value
+    && typeof value.text === "string"
+    && value.text.trim().length >= 15
+    && value.text.trim().length <= 500
+    && typeof value.skill === "string"
+    && typeof value.expectedAnswer === "string"
+    && value.expectedAnswer.trim().length > 0
+    && Array.isArray(value.keywords)
+    && value.keywords.some((keyword) => typeof keyword === "string" && keyword.trim());
+}
+
+function normalizeQuestionText(value) {
+  return String(value)
+    .trim()
+    .toLowerCase()
+    .replace(/^q(?:uestion)?\s*:\s*/u, "")
+    .replace(/\s+consider this for the .+ role\.?$/u, "")
+    .replace(/[.!?]+$/u, "")
+    .replace(/\s+/gu, " ");
+}
+
+function isPromptEcho(value) {
+  return /\b(?:previous question|do not repeat|blocked questions|return only the required json|write a different question|create one original mock interview question)\b/iu.test(value);
+}
+
+const generatedQuestionSchema = {
+  type: "object",
+  properties: {
+    text: { type: "string" },
+    skill: { type: "string" },
+    expectedAnswer: { type: "string" },
+    keywords: { type: "array", items: { type: "string" } },
+  },
+  required: ["text", "skill", "expectedAnswer", "keywords"],
+  additionalProperties: false,
+};
+
+async function generateLocalQuestion(context, excludedTexts = []) {
+  const recentTurns = (context.recentTurns || []).slice(-4).map((turn) => ({
+    question: String(turn.question || "").slice(0, 350),
+    answer: String(turn.answer || "").slice(0, 500),
+  }));
+  const previouslyAsked = excludedTexts.slice(-20);
+  const rejected = [];
+  let retryFeedback = "";
+  let lastIssue = "";
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    let response;
+    try {
+      response = await fetch(`${env.ollamaBaseUrl}/api/chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        signal: AbortSignal.timeout(60000),
+        body: JSON.stringify({
+          model: env.ollamaChatModel,
+          stream: false,
+          think: false,
+          format: generatedQuestionSchema,
+          options: { temperature: Math.min(0.9, 0.6 + attempt * 0.15), num_predict: 256 },
+          messages: [
+            {
+              role: "system",
+              content: "You are a mock interview coach. Return exactly one fresh, practical interview question with a concise expected answer and 3-6 keywords. Never repeat or discuss the blocked questions. Return only the required JSON object.",
+            },
+            {
+              role: "user",
+              content: JSON.stringify({
+                role: context.jobRole,
+                category: context.category,
+                difficulty: context.difficulty,
+                language: context.language,
+                skills: context.skills || [],
+                coveredTopics: context.coveredTopics || [],
+                interviewQuestionNumber: context.questionNumber,
+                recentTurns,
+                blockedQuestions: [...previouslyAsked, ...rejected],
+                retryFeedback,
+              }),
+            },
+          ],
+        }),
+      });
+    } catch (error) {
+      throw new ApiError(503, `Could not reach local Ollama at ${env.ollamaBaseUrl}: ${error.message}`);
+    }
+
+    if (!response.ok) {
+      throw new ApiError(503, `Local Ollama returned HTTP ${response.status}. Check that ${env.ollamaChatModel} is installed.`);
+    }
+
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      throw new ApiError(502, "Local Ollama returned an unreadable response while generating an interview question.");
+    }
+
+    let generated;
+    try {
+      generated = JSON.parse(data?.message?.content || "");
+    } catch {
+      lastIssue = "The previous response was not valid JSON. Return the required JSON object only.";
+      retryFeedback = lastIssue;
+      continue;
+    }
+    if (!validGeneratedQuestion(generated)) {
+      lastIssue = "The previous response omitted a required field. Include text, skill, expectedAnswer, and keywords.";
+      retryFeedback = lastIssue;
+      continue;
+    }
+
+    const text = generated.text.trim().replace(/^q(?:uestion)?\s*:\s*/iu, "");
+    const normalized = normalizeQuestionText(text);
+    if (isPromptEcho(text)) {
+      rejected.push(text);
+      lastIssue = "The previous response repeated instructions instead of asking an interview question.";
+      retryFeedback = lastIssue;
+      continue;
+    }
+
+    const duplicates = [...excludedTexts, ...rejected].some((item) => normalizeQuestionText(item) === normalized);
+    if (duplicates) {
+      rejected.push(text);
+      lastIssue = "The previous question repeated a question already asked. Write a different question.";
+      retryFeedback = lastIssue;
+      continue;
+    }
+
+    return {
+      id: `ollama-${randomUUID()}`,
+      text,
+      skill: generated.skill.trim().slice(0, 120) || "Problem Solving",
+      expectedAnswer: generated.expectedAnswer.trim().slice(0, 4000),
+      keywords: generated.keywords
+        .filter((keyword) => typeof keyword === "string" && keyword.trim())
+        .slice(0, 12)
+        .map((keyword) => keyword.trim().slice(0, 100)),
+      timeLimitSeconds: 150,
+      difficulty: context.difficulty || "medium",
+      category: context.category || "general",
+      source: "ollama",
+    };
+  }
+
+  if (lastIssue) {
+    throw new ApiError(503, `Local Ollama could not generate a distinct complete question after three attempts. ${lastIssue}`);
+  }
+  throw new ApiError(503, "Local Ollama repeated interview questions. Please retry to generate a different question.");
+}
 
 function cleanUnique(items) {
   const seen = new Set();
@@ -90,56 +245,99 @@ async function resumeQuestions(resumeId, userId) {
   return result;
 }
 
-async function generateQuestions({ count, category, difficulty, language, jobRole, skill, skills, noteId, resumeId, userId, preferredQuestionId }) {
+async function generateQuestions({
+  count,
+  category,
+  difficulty,
+  language,
+  jobRole,
+  skill,
+  skills,
+  noteId,
+  resumeId,
+  userId,
+  preferredQuestionId,
+  excludedQuestionIds = [],
+  excludedTexts = [],
+  recentTurns = [],
+  coveredTopics = [],
+  questionNumber = 1
+}) {
   const filter = { isActive: true };
   if (category) filter.category = category;
-  if (difficulty) filter.difficulty = difficulty;
+  if (difficulty) {
+    filter.difficulty = {
+      beginner: ["beginner", "easy"],
+      intermediate: ["intermediate", "medium"],
+      advanced: ["advanced", "hard"],
+    }[difficulty] || difficulty;
+    if (Array.isArray(filter.difficulty)) filter.difficulty = { $in: filter.difficulty };
+  }
   if (language) filter.language = language;
   if (jobRole) filter.jobRole = jobRole;
   if (skill) filter.skill = skill;
   if (Array.isArray(skills) && skills.length) filter.skill = { $in: skills };
+  const excludedIds = excludedQuestionIds.filter((id) => mongoose.isValidObjectId(id));
+  if (excludedIds.length) filter._id = { $nin: excludedIds };
+  const excludedTextSet = new Set(excludedTexts.map(normalizeQuestionText));
+  const hasUnusedQuestionText = (items) => items.some((item) => (
+    !excludedTextSet.has(normalizeQuestionText(item.text))
+  ));
 
-  const [preferred, bank] = await Promise.all([
+  const [preferred, bankResult] = await Promise.all([
     preferredQuestionId && mongoose.isValidObjectId(preferredQuestionId)
       ? Question.findOne({ ...filter, _id: preferredQuestionId })
       : null,
-    Question.find(filter).limit(count * 3)
+    Question.find(filter).limit(Math.max(count * 3, 200))
   ]);
-  let selected = bank.map((item) => ({ ...item.toJSON(), source: item.source === "seed" ? "bank" : item.source }));
+  let bank = bankResult;
+  if (!hasUnusedQuestionText(bank) && filter.jobRole) {
+    delete filter.jobRole;
+    bank = await Question.find(filter).limit(Math.max(count * 3, 200));
+  }
+  if (!hasUnusedQuestionText(bank) && filter.skill) {
+    delete filter.skill;
+    bank = await Question.find(filter).limit(Math.max(count * 3, 200));
+  }
+  if (!hasUnusedQuestionText(bank) && difficulty) {
+    delete filter.difficulty;
+    bank = await Question.find(filter).limit(Math.max(count * 3, 200));
+  }
+  const normalizeBankItem = (item) => ({
+    ...item.toJSON(),
+    ...(difficulty ? { difficulty } : {}),
+    source: item.source === "seed" ? "bank" : item.source,
+  });
+  const selected = bank.map(normalizeBankItem);
   const preferredItem = preferred
-    ? { ...preferred.toJSON(), source: preferred.source === "seed" ? "bank" : preferred.source }
+    ? normalizeBankItem(preferred)
     : null;
   const extra = [];
   if (noteId) extra.push(...await noteQuestions(noteId, userId));
   if (resumeId) extra.push(...await resumeQuestions(resumeId, userId));
 
   const combined = [];
-  const seen = new Set();
+  const seen = new Set(excludedTextSet);
   for (const item of [...(preferredItem ? [preferredItem] : []), ...extra, ...selected]) {
-    const key = item.text.trim().toLowerCase();
+    const key = normalizeQuestionText(item.text);
     if (!seen.has(key) && combined.length < count) {
       seen.add(key);
       combined.push(item);
     }
   }
 
-  let index = 0;
   while (combined.length < count) {
-    const label = category || "general";
-    const roleLabel = jobRole || "General/Fresher";
-    combined.push({
-      id: `template-${label}-${index}`,
-      text: `Describe a ${label} challenge you solved as a ${roleLabel} (scenario ${index + 1}).`,
-      expectedAnswer: "Explain the situation, the actions you took, challenges, and the final result.",
-      keywords: ["situation", "action", "challenge", "result"],
-      tags: [label, "template"],
-      timeLimitSeconds: 150,
-      difficulty: difficulty || "medium",
-      skill: skill || "Problem Solving",
-      category: label,
-      source: "template"
-    });
-    index += 1;
+    const question = await generateLocalQuestion({
+      jobRole,
+      category,
+      difficulty,
+      language,
+      skills: Array.isArray(skills) ? skills : skill ? [skill] : [],
+      coveredTopics: [...coveredTopics, ...combined.map((item) => item.skill).filter(Boolean)],
+      recentTurns,
+      questionNumber,
+    }, [...excludedTextSet, ...combined.map((item) => item.text)]);
+    combined.push(question);
   }
 
   const sources = combined.reduce((totals, item) => {
@@ -150,4 +348,4 @@ async function generateQuestions({ count, category, difficulty, language, jobRol
   return { questions: combined, sources };
 }
 
-module.exports = { generateQuestions };
+module.exports = { generateQuestions, generateLocalQuestion };

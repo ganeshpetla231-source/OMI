@@ -4,7 +4,9 @@ const request = require("supertest");
 const mongoose = require("mongoose");
 const { MongoMemoryServer } = require("mongodb-memory-server");
 const app = require("../app");
+const env = require("../config/env");
 const Skill = require("../models/Skill");
+const mockOllamaFetch = require("./mockOllamaFetch");
 
 let mongo;
 
@@ -18,8 +20,13 @@ afterAll(async () => {
   await mongo.stop();
 });
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 beforeEach(async () => {
   await mongoose.connection.db.dropDatabase();
+  mockOllamaFetch();
 });
 
 async function register(name = "Resource User") {
@@ -77,6 +84,25 @@ describe("Phase 6 notes and resumes", () => {
     expect(deleted.status).toBe(200);
   });
 
+  test("accepts files larger than the previous 5 MB upload limit", async () => {
+    expect(env.maxFileSizeMb).toBe(500);
+    const token = await register("Large Resume User");
+    const pdf = Buffer.alloc(6 * 1024 * 1024);
+    pdf.write("%PDF-1.4");
+    const uploaded = await request(app)
+      .post("/api/resumes")
+      .set("Authorization", `Bearer ${token}`)
+      .attach("resume", pdf, { filename: "large-profile.pdf", contentType: "application/pdf" });
+
+    expect(uploaded.status).toBe(201);
+    expect(uploaded.body.data.sizeBytes).toBe(pdf.length);
+
+    const removed = await request(app)
+      .delete(`/api/resumes/${uploaded.body.data.id}`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(removed.status).toBe(200);
+  });
+
   test("resume upload rejects wrong extension, wrong signature, and generates note source", async () => {
     const token = await register("Resume User");
     await Skill.create({ key: "node.js", label: "Node.js" });
@@ -97,6 +123,24 @@ describe("Phase 6 notes and resumes", () => {
       .post("/api/notes")
       .set("Authorization", `Bearer ${token}`)
       .send({ title: "JavaScript", content: "JavaScript is a programming language used in browsers.", topic: "technical" });
+    let generatedNumber = 0;
+    jest.spyOn(global, "fetch").mockImplementation(async () => {
+      generatedNumber += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          message: {
+            content: JSON.stringify({
+              text: `Question from notes topic ${generatedNumber}?`,
+              skill: "JavaScript",
+              expectedAnswer: "Explain the concept and include an example.",
+              keywords: ["JavaScript", "example"],
+            }),
+          },
+        }),
+      };
+    });
     const generated = await request(app)
       .post("/api/questions/generate")
       .set("Authorization", `Bearer ${token}`)

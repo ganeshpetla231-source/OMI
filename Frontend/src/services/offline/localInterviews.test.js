@@ -46,7 +46,7 @@ describe('local interview creation', () => {
       questions: expect.arrayContaining([expect.objectContaining({ skill: 'System design' })]),
       status: 'draft',
     });
-    expect(interview.questions).toHaveLength(5);
+    expect(interview.questions).toHaveLength(1);
 
     await expect(startLocalInterview(interview.id)).resolves.toMatchObject({ status: 'in_progress' });
   });

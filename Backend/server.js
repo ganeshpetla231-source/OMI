@@ -7,9 +7,12 @@ let server;
 
 async function start() {
   await connectDatabase(env.mongodbUri);
-  server = app.listen(env.port, "0.0.0.0", () => {
+  server = app.listen(env.port, env.host, () => {
     logger.info(`OMI API listening on port ${env.port}`);
   });
+  server.requestTimeout = 60 * 60 * 1000;
+  server.headersTimeout = 60 * 1000;
+  server.timeout = 0;
 }
 
 async function shutdown(signal) {

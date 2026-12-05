@@ -117,6 +117,7 @@ export function AppRoutes() {
             <Route path={ROUTES.RESUME} element={<GuestOrAuthRoute><AppLayout><ResumePage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.INTERVIEW_SETUP} element={<GuestOrAuthRoute><AppLayout><InterviewSetupPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.OFFLINE_COACH} element={<GuestOrAuthRoute><AppLayout><OfflineInterviewCoachPage /></AppLayout></GuestOrAuthRoute>} />
+            <Route path="/interview/offline" element={<GuestOrAuthRoute><AppLayout><OfflineInterviewCoachPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.INTERVIEW_CHECK} element={<GuestOrAuthRoute><AppLayout><InterviewReadinessPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.INTERVIEW} element={<GuestOrAuthRoute><AppLayout><InterviewPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.REPORTS} element={<GuestOrAuthRoute><AppLayout><ReportHistoryPage /></AppLayout></GuestOrAuthRoute>} />

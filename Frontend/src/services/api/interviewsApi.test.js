@@ -31,6 +31,7 @@ vi.mock('../offline/localInterviewStore', () => ({
   getInterviewSnapshot: vi.fn(),
   listInterviewSnapshots: vi.fn(),
   removeInterviewSnapshot: vi.fn(),
+  appendLocalInterviewQuestion: vi.fn(),
   saveInterviewSnapshot: vi.fn(),
 }));
 
@@ -73,6 +74,14 @@ describe('interviewsApi', () => {
 
     expect(apiClient.post).toHaveBeenNthCalledWith(1, '/interviews/remote-1/pause', { elapsedSeconds: 32 });
     expect(apiClient.post).toHaveBeenNthCalledWith(2, '/interviews/remote-1/complete', { elapsedSeconds: 60 });
+  });
+
+  it('requests the next question using the previous question index', async () => {
+    apiClient.post.mockResolvedValue({ data: { interview: { id: 'remote-1', questions: [{}, {}] } } });
+
+    await expect(interviewsApi.nextQuestion('remote-1', { afterQuestionIndex: 0 }))
+      .resolves.toMatchObject({ questions: [{}, {}] });
+    expect(apiClient.post).toHaveBeenCalledWith('/interviews/remote-1/next-question', { afterQuestionIndex: 0 });
   });
 
   it('sends an optional preferred question ID to the server', async () => {

@@ -8,12 +8,12 @@ import { ErrorState } from '../components/ui/ErrorState';
 import { Skeleton } from '../components/ui/Skeleton';
 import { useTranslation } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { interviewsApi } from '../services/api/interviewsApi';
 import { questionsApi } from '../services/api/questionsApi';
 import { getDailyPracticeStreak } from '../services/offline/dailyPractice';
 import { saveInterviewSnapshot } from '../services/offline/localInterviewStore';
 import { getSpeechCapabilities } from '../utils/speechCapabilities';
+import { getLocalSpeechCapabilities } from '../services/localSpeechApi';
 import { Category, Difficulty, Language } from '../config/constants';
 
 const DRILLS = [
@@ -53,9 +53,15 @@ export default function PracticePage() {
   const { t } = useTranslation();
   const { user, guestProfile } = useAuth();
   const navigate = useNavigate();
-  const online = useOnlineStatus();
   const speechCapabilities = getSpeechCapabilities();
-  const canUseVoice = Boolean(online && speechCapabilities.recognition && speechCapabilities.synthesis && speechCapabilities.microphone);
+  const [localSpeechService, setLocalSpeechService] = useState(null);
+  const canUseVoice = Boolean(
+    speechCapabilities.recognition
+    && speechCapabilities.synthesis
+    && speechCapabilities.microphone
+    && localSpeechService?.transcription
+    && localSpeechService?.synthesis,
+  );
   const [mode, setMode] = useState('text');
   const [questions, setQuestions] = useState([]);
   const [streak, setStreak] = useState({ streakCount: 0, lastCompletedDate: null });
@@ -65,6 +71,18 @@ export default function PracticePage() {
   const [storageError, setStorageError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
   const [starting, setStarting] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    getLocalSpeechCapabilities()
+      .then((capabilities) => {
+        if (active) setLocalSpeechService(capabilities);
+      })
+      .catch(() => {
+        if (active) setLocalSpeechService({ transcription: false, synthesis: false });
+      });
+    return () => { active = false; };
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -89,15 +107,15 @@ export default function PracticePage() {
   }, [canUseVoice, mode]);
 
   const daily = useMemo(() => todayQuestion(questions), [questions]);
-  const voiceUnavailable = !online
-    ? t('practice.voiceOffline')
-    : !speechCapabilities.recognition
+  const voiceUnavailable = !speechCapabilities.recognition
       ? t('practice.voiceRecognitionUnavailable')
       : !speechCapabilities.synthesis
         ? t('practice.voiceSynthesisUnavailable')
         : !speechCapabilities.microphone
           ? t('practice.voiceMicrophoneUnavailable')
-          : '';
+          : !localSpeechService?.transcription || !localSpeechService?.synthesis
+            ? t('practice.voiceServiceUnavailable')
+            : '';
 
   const startDrill = async (drill) => {
     const question = drill.id === 'daily'

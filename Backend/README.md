@@ -10,7 +10,7 @@
 
 1. `cd Backend`
 2. Copy `.env.example` to `.env`.
-3. Set `PORT`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CLIENT_URLS`, and `MAX_FILE_SIZE_MB`. The example allows the Vite origins `http://localhost:5173` and `http://localhost:5174`.
+3. Set `PORT`, `HOST`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CLIENT_URLS`, and `MAX_FILE_SIZE_MB`. `HOST` defaults to `127.0.0.1`; database hosts must be loopback addresses. The example allows the Vite origins `http://localhost:5173` and `http://localhost:5174`.
 4. `npm install`
 5. `npm run seed`
 6. `npm run dev`
@@ -41,4 +41,4 @@ For Atlas: use an Atlas connection string and keep credentials only in `.env`.
 
 See [`../API_CONTRACT.md`](../API_CONTRACT.md), `docs/DATABASE_SCHEMA.md`, and `docs/PROJECT_ARCHITECTURE.md`.
 
-For a frontend running on another laptop on the same Wi-Fi, set its `VITE_API_URL` to `http://<backend-laptop-LAN-IP>:<PORT>/api`. Add the frontend's exact browser origin to `CLIENT_URLS` if it is not one of the localhost Vite origins. The API binds to `0.0.0.0`; restrict any Windows firewall rule to the Private profile and local subnet.
+LAN access is opt-in: set `HOST=0.0.0.0` and `ALLOW_LAN_ACCESS=true` only when intentionally sharing the API on a trusted network. For a frontend running on another laptop, set its `VITE_API_URL` to the backend LAN address and add its exact origin to `CLIENT_URLS`.

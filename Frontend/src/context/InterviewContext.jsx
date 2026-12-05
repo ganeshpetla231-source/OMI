@@ -322,7 +322,31 @@ export function InterviewProvider({ children }) {
     return true;
   }, [currentIndex, elapsedSeconds, id, interview?.questions?.length, questionElapsed]);
 
-  const next = useCallback(() => setQuestionIndex(currentIndex + 1), [currentIndex, setQuestionIndex]);
+  const next = useCallback(async () => {
+    if (!interview || !currentQuestion) return false;
+    setActionError(null);
+    try {
+      const updated = await interviewsApi.nextQuestion(id, { afterQuestionIndex: currentIndex });
+      if (!updated?.questions?.[currentIndex + 1]) {
+        throw new Error('The next interview question was not returned.');
+      }
+      const now = new Date().toISOString();
+      setInterview((current) => ({ ...current, ...updated }));
+      setCurrentIndex(currentIndex + 1);
+      setQuestionElapsedSeconds(0);
+      setQuestionStartedAt(now);
+      await persistSnapshot({
+        nextInterview: updated,
+        nextAnswers: answers,
+        nextIndex: currentIndex + 1,
+        nextQuestionElapsed: 0,
+      });
+      return true;
+    } catch (error) {
+      setActionError(error);
+      return false;
+    }
+  }, [answers, currentIndex, currentQuestion, id, interview, persistSnapshot]);
   const previous = useCallback(() => setQuestionIndex(currentIndex - 1), [currentIndex, setQuestionIndex]);
 
   const skip = useCallback(async ({ source = 'text', voiceMetrics } = {}) => {
@@ -332,8 +356,8 @@ export function InterviewProvider({ children }) {
       return false;
     }
     await submitAnswer({ status: 'skipped', source, voiceMetrics });
-    return currentIndex < (interview?.questions?.length || 0) - 1 ? next() : false;
-  }, [currentIndex, interview?.questions?.length, interview?.style, next, submitAnswer]);
+    return next();
+  }, [interview?.style, next, submitAnswer]);
 
   const start = useCallback(async () => {
     if (!interview) return null;

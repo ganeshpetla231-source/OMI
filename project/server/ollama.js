@@ -86,6 +86,18 @@ export function createOllamaClient({
   embeddingModel = config.embeddingModel,
   fetchImpl = fetch
 } = {}) {
+  const embeddingCache = new Map();
+  const maxCachedEmbeddings = 256;
+
+  function cacheEmbedding(text, vector) {
+    if (text.length > 500) return;
+    if (embeddingCache.has(text)) embeddingCache.delete(text);
+    embeddingCache.set(text, [...vector]);
+    if (embeddingCache.size > maxCachedEmbeddings) {
+      embeddingCache.delete(embeddingCache.keys().next().value);
+    }
+  }
+
   async function request(endpoint, body) {
     let response;
     try {
@@ -132,13 +144,47 @@ export function createOllamaClient({
   }
 
   async function embed(texts) {
+    const results = new Array(texts.length);
+    const missing = [];
+    for (let index = 0; index < texts.length; index += 1) {
+      const text = texts[index];
+      const cached = typeof text === 'string' && text.length <= 500
+        ? embeddingCache.get(text)
+        : null;
+      if (cached) {
+        embeddingCache.delete(text);
+        embeddingCache.set(text, cached);
+        results[index] = [...cached];
+      } else {
+        const existing = missing.find((entry) => entry.text === text);
+        if (existing) existing.indexes.push(index);
+        else missing.push({ text, indexes: [index] });
+      }
+    }
+    if (missing.length === 0) return results;
+
     await requireModel(embeddingModel);
-    const response = await request('/api/embed', { model: embeddingModel, input: texts });
+    const response = await request('/api/embed', {
+      model: embeddingModel,
+      input: missing.map((item) => item.text)
+    });
     const result = await response.json();
-    if (!Array.isArray(result.embeddings) || result.embeddings.length !== texts.length) {
+    if (!Array.isArray(result.embeddings)
+      || result.embeddings.length !== missing.length
+      || result.embeddings.some((embedding) => (
+        !Array.isArray(embedding)
+        || embedding.length === 0
+        || !embedding.every(Number.isFinite)
+      ))) {
       throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama returned an invalid embedding response.');
     }
-    return result.embeddings;
+    for (let index = 0; index < missing.length; index += 1) {
+      const item = missing[index];
+      const embedding = result.embeddings[index];
+      cacheEmbedding(item.text, embedding);
+      for (const resultIndex of item.indexes) results[resultIndex] = [...embedding];
+    }
+    return results;
   }
 
   async function chat(messages, { format, options, think = false } = {}) {
@@ -158,9 +204,15 @@ export function createOllamaClient({
     return finalChatContent(result.message.content);
   }
 
-  async function streamChat(messages, onToken) {
+  async function streamChat(messages, onToken, { options = { num_predict: 512 } } = {}) {
     await requireModel(chatModel);
-    const response = await request('/api/chat', { model: chatModel, messages, stream: true, think: false });
+    const response = await request('/api/chat', {
+      model: chatModel,
+      messages,
+      stream: true,
+      think: false,
+      options
+    });
     if (!response.body) {
       throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama did not provide a response stream.');
     }

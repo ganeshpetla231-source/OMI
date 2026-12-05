@@ -10,15 +10,17 @@ describe('offline profile and settings storage', () => {
   it('persists settings changes in IndexedDB for the next visit', async () => {
     await saveLocalSettings({
       language: 'te',
-      interviewPreferences: { category: 'technical', duration: 10 },
+      interviewPreferences: { category: 'technical', duration: 10, questionCount: 5 },
       offline: { autoSync: false },
     });
     const stored = await getLocalSettings();
     expect(stored).toMatchObject({
       language: 'te',
-      interviewPreferences: { category: 'technical', duration: 10, questionCount: 5 },
+      interviewPreferences: { category: 'technical' },
       offline: { autoSync: false },
     });
+    expect(stored.interviewPreferences).not.toHaveProperty('duration');
+    expect(stored.interviewPreferences).not.toHaveProperty('questionCount');
   });
 
   it('clears local user records without deleting the signed-in identity', async () => {

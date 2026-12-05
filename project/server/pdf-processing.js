@@ -12,6 +12,7 @@ import { ollama as defaultOllama } from './ollama.js';
 const MAX_TEXT_CHARACTERS = 5_000_000;
 const MAX_RENDER_PIXELS = 18_000_000;
 const EMBEDDING_BATCH_SIZE = 32;
+const PDF_RANGE_CHUNK_SIZE = 8 * 1024 * 1024;
 
 globalThis.DOMMatrix ??= DOMMatrix;
 globalThis.ImageData ??= ImageData;
@@ -28,23 +29,70 @@ async function createLocalOcrWorker() {
 }
 
 export async function openPdfDocument(filePath) {
-  const file = await fs.readFile(filePath);
-  const data = new Uint8Array(file.buffer, file.byteOffset, file.byteLength);
-  const loadingTask = pdfjs.getDocument({ data, useSystemFonts: true, verbosity: 0 });
+  const fileHandle = await fs.open(filePath, 'r');
+  let size;
+  let initialData;
+  try {
+    ({ size } = await fileHandle.stat());
+    const initialLength = Math.min(size, PDF_RANGE_CHUNK_SIZE);
+    const initialBuffer = Buffer.allocUnsafe(initialLength);
+    const { bytesRead } = await fileHandle.read(initialBuffer, 0, initialLength, 0);
+    if (bytesRead !== initialLength) {
+      throw new Error('Could not read the initial PDF bytes from disk.');
+    }
+    initialData = new Uint8Array(initialBuffer.buffer, initialBuffer.byteOffset, bytesRead);
+  } catch (error) {
+    await fileHandle.close();
+    throw error;
+  }
+
+  let loadingTask;
+  let rangeError;
+  const range = new pdfjs.PDFDataRangeTransport(size, initialData, true);
+  range.requestDataRange = (begin, end) => {
+    void (async () => {
+      try {
+        const buffer = Buffer.allocUnsafe(end - begin);
+        const { bytesRead } = await fileHandle.read(buffer, 0, buffer.length, begin);
+        if (bytesRead !== buffer.length) {
+          throw new Error(`Could not read PDF bytes ${begin}-${end} from disk.`);
+        }
+        range.onDataRange(begin, new Uint8Array(buffer.buffer, buffer.byteOffset, bytesRead));
+      } catch (error) {
+        rangeError = error;
+        void loadingTask?.destroy().catch((destroyError) => {
+          rangeError = new AggregateError([error, destroyError], 'Could not load a PDF byte range.');
+        });
+      }
+    })();
+  };
+  loadingTask = pdfjs.getDocument({
+    range,
+    rangeChunkSize: PDF_RANGE_CHUNK_SIZE,
+    disableStream: true,
+    disableAutoFetch: true,
+    useSystemFonts: true,
+    verbosity: 0
+  });
   let pdf;
   let ocrWorker;
   try {
     pdf = await loadingTask.promise;
   } catch (error) {
-    await loadingTask.destroy();
-    throw error;
+    try {
+      await loadingTask.destroy();
+    } finally {
+      await fileHandle.close();
+    }
+    throw rangeError || error;
   }
 
   return {
     pageCount: pdf.numPages,
     async getPage(pageNumber) {
-      const page = await pdf.getPage(pageNumber);
+      let page;
       try {
+        page = await pdf.getPage(pageNumber);
         const content = await page.getTextContent();
         let text = content.items
           .filter((item) => typeof item.str === 'string')
@@ -67,13 +115,22 @@ export async function openPdfDocument(filePath) {
         }
 
         return { page: pageNumber, text };
+      } catch (error) {
+        throw rangeError || error;
       } finally {
-        page.cleanup();
+        page?.cleanup();
       }
     },
     async close() {
-      await ocrWorker?.terminate();
-      await loadingTask.destroy();
+      try {
+        await ocrWorker?.terminate();
+      } finally {
+        try {
+          await loadingTask.destroy();
+        } finally {
+          await fileHandle.close();
+        }
+      }
     }
   };
 }

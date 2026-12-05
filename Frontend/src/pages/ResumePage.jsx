@@ -40,7 +40,6 @@ export default function ResumePage() {
   const navigate = useNavigate();
   const { isAuthenticated, isGuest } = useAuth();
   const fileInput = useRef(null);
-  const [online, setOnline] = useState(() => navigator.onLine);
   const [resumes, setResumes] = useState([]);
   const [selected, setSelected] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -52,7 +51,7 @@ export default function ResumePage() {
   const [dragging, setDragging] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const [generated, setGenerated] = useState({ resume: null, items: [], loading: false, error: null });
-  const canManage = Boolean(isAuthenticated && !isGuest && online);
+  const canManage = Boolean(isAuthenticated && !isGuest);
 
   const loadResumes = async () => {
     if (!canManage) return;
@@ -70,17 +69,6 @@ export default function ResumePage() {
   };
 
   useEffect(() => {
-    const handleOnline = () => setOnline(true);
-    const handleOffline = () => setOnline(false);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
-
-  useEffect(() => {
     if (canManage) void loadResumes();
     else {
       setResumes([]);
@@ -96,7 +84,7 @@ export default function ResumePage() {
       return;
     }
     if (!canManage) {
-      setUploadError(!online ? t('resume.internetRequired') : t('resume.accountRequired'));
+      setUploadError(t('resume.accountRequired'));
       return;
     }
     setUploading(true);
@@ -165,11 +153,6 @@ export default function ResumePage() {
           <h2 className="text-lg font-semibold">{t('resume.accountRequiredTitle')}</h2>
           <p className="mt-2 text-sm text-muted dark:text-muted-dark">{t('resume.accountRequired')}</p>
           <Link className="mt-4 inline-flex min-h-touch items-center rounded-lg bg-primary px-4 font-medium text-white hover:bg-primary-hover" to={ROUTES.LOGIN}>{t('resume.signIn')}</Link>
-        </Card>
-      ) : !online ? (
-        <Card className="mt-6" role="status">
-          <h2 className="text-lg font-semibold">{t('resume.internetRequiredTitle')}</h2>
-          <p className="mt-2 text-sm text-muted dark:text-muted-dark">{t('resume.internetRequired')}</p>
         </Card>
       ) : (
         <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.2fr)]">

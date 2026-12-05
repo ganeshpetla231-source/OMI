@@ -4,6 +4,7 @@ const { MongoMemoryServer } = require("mongodb-memory-server");
 const app = require("../app");
 const User = require("../models/User");
 const Question = require("../models/Question");
+const mockOllamaFetch = require("./mockOllamaFetch");
 
 let mongo;
 
@@ -17,8 +18,13 @@ afterAll(async () => {
   await mongo.stop();
 });
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 beforeEach(async () => {
   await mongoose.connection.db.dropDatabase();
+  mockOllamaFetch();
 });
 
 async function register(name = "Student", role = "student") {
@@ -93,6 +99,24 @@ describe("Phase 3 questions and admin", () => {
   test("generate returns requested count and no duplicates", async () => {
     await createQuestion();
     const token = await register("Generator");
+    let generatedNumber = 0;
+    jest.spyOn(global, "fetch").mockImplementation(async () => {
+      generatedNumber += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          message: {
+            content: JSON.stringify({
+              text: `Original generated question ${generatedNumber}?`,
+              skill: "Technical reasoning",
+              expectedAnswer: "Describe the concept and give an example.",
+              keywords: ["concept", "example"],
+            }),
+          },
+        }),
+      };
+    });
     const response = await request(app)
       .post("/api/questions/generate")
       .set("Authorization", `Bearer ${token}`)
@@ -101,6 +125,7 @@ describe("Phase 3 questions and admin", () => {
     expect(response.status).toBe(200);
     expect(response.body.data.questions).toHaveLength(5);
     expect(new Set(response.body.data.questions.map((item) => item.text)).size).toBe(5);
+    expect(generatedNumber).toBe(4);
   });
 
   test("categories static route is not treated as an id", async () => {
@@ -167,12 +192,17 @@ describe("Phase 3 questions and admin", () => {
 
   test("seeder creates useful idempotent question data", async () => {
     const { seedData } = require("../seeders/index");
+    const baseQuestions = require("../seeders/data/questions.json");
+    const languageQuestions = require("../seeders/data/languages.json");
+    const roles = require("../seeders/data/roles.json");
     await seedData();
     await seedData();
 
-    expect(await Question.countDocuments({ language: "en" })).toBe(120);
-    expect(await Question.countDocuments({ language: "te" })).toBe(10);
-    expect(await Question.countDocuments({ language: "hi" })).toBe(10);
+    for (const language of ["en", "te", "hi"]) {
+      const expectedCount = (baseQuestions.filter((item) => item.language === language).length * roles.length * 4)
+        + languageQuestions.filter((item) => item.language === language).length;
+      expect(await Question.countDocuments({ language })).toBe(expectedCount);
+    }
 
     for (const category of ["hr", "technical", "general", "communication", "coding"]) {
       for (const difficulty of ["easy", "medium", "hard"]) {

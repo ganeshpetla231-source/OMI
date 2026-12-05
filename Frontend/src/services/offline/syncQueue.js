@@ -200,7 +200,7 @@ async function send(entry) {
     return { profile: response.data?.profile || response.data?.user || response.data };
   }
   if (entry.type === 'profile.skills') {
-    const response = await apiClient.put('/profile/skills', { skills: payload.skills || [] });
+    const response = await apiClient.put('/profile', { skills: payload.skills || [] });
     return { profile: response.data?.profile || response.data?.user || response.data };
   }
   if (entry.type === 'profile.preferences') {
@@ -222,7 +222,7 @@ function ordered(entries) {
 }
 
 async function processQueue(force) {
-  if (isGuest() || !getStoredToken() || !navigator.onLine) {
+  if (isGuest() || !getStoredToken()) {
     return { synced: 0, pending: await getPendingSyncCount(), failed: 0 };
   }
   let synced = 0;

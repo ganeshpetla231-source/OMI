@@ -159,6 +159,18 @@ describe('offline sync queue', () => {
     expect(await getSyncQueue()).toEqual([expect.objectContaining({ status: 'synced' })]);
   });
 
+  it('syncs changes to the local OMI server when the browser has no internet', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    server.use(http.put('/api/settings', async ({ request }) => {
+      expect(await request.json()).toEqual({ offline: { autoSync: false } });
+      return HttpResponse.json({ success: true, data: { settings: { offline: { autoSync: false } } } });
+    }));
+    await enqueueSyncOperation('settings.update', { updates: { offline: { autoSync: false } } });
+
+    await expect(processSyncQueue()).resolves.toMatchObject({ synced: 1, pending: 0, failed: 0 });
+    expect(await getSyncQueue()).toEqual([expect.objectContaining({ status: 'synced' })]);
+  });
+
   it('does not queue or upload guest data', async () => {
     let requests = 0;
     server.use(http.post('/api/interviews', () => {

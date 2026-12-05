@@ -8,11 +8,6 @@ function assertResumeAccess() {
     error.code = 'RESUME_ACCOUNT_REQUIRED';
     throw error;
   }
-  if (!navigator.onLine) {
-    const error = new Error('Resume upload and extraction require an internet connection.');
-    error.code = 'RESUME_NETWORK_REQUIRED';
-    throw error;
-  }
 }
 
 function resumeFrom(response) {
@@ -86,9 +81,10 @@ export const realResumesApi = {
   async upload(file, onProgress) {
     assertResumeAccess();
     const formData = new FormData();
-    formData.append('file', file);
+    formData.append('resume', file);
     const response = await apiClient.post('/resumes', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 0,
       onUploadProgress(event) {
         if (event.total) onProgress?.(Math.round((event.loaded / event.total) * 100));
       },

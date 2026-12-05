@@ -1,10 +1,11 @@
 import axios from 'axios';
 import { clearAuth, TOKEN_KEY } from '../../utils/authStorage';
+import { localServiceUrl } from '../../utils/localServiceUrl';
 
 let unauthorizedHandler = null;
 
 export const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '/api',
+  baseURL: localServiceUrl(import.meta.env.VITE_API_URL || '/api'),
   timeout: 15_000,
   headers: { 'Content-Type': 'application/json' },
 });

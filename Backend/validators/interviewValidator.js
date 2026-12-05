@@ -2,8 +2,8 @@ const { body, query } = require("express-validator");
 const CONSTANTS = require("../config/constants");
 
 const createInterviewValidation = [
-  body("duration").isIn([5, 10, 15, 30]).withMessage("Duration must be 5, 10, 15, or 30"),
-  body("questionCount").isIn([1, 5, 10, 15]).withMessage("Question count must be 1, 5, 10, or 15"),
+  body("duration").optional().isInt({ min: 1 }).withMessage("Duration must be a positive integer"),
+  body("questionCount").optional().isInt({ min: 1 }).withMessage("Question count must be a positive integer"),
   body("category").isIn(CONSTANTS.CATEGORIES).withMessage("Invalid category"),
   body("difficulty").isIn(CONSTANTS.DIFFICULTIES).withMessage("Invalid difficulty"),
   body("language").optional().isIn(CONSTANTS.LANGUAGES).withMessage("Invalid language"),
@@ -12,6 +12,10 @@ const createInterviewValidation = [
   body("skills").optional().isArray({ max: 30 }).withMessage("Skills must be an array"),
   body("preferredQuestionId").optional().isMongoId().withMessage("Invalid preferredQuestionId"),
   body("clientId").optional().trim().isLength({ min: 1, max: 200 }).withMessage("Invalid clientId")
+];
+
+const nextQuestionValidation = [
+  body("afterQuestionIndex").isInt({ min: 0 }).withMessage("afterQuestionIndex must be a non-negative integer")
 ];
 
 const autosaveValidation = [
@@ -33,6 +37,7 @@ const listInterviewValidation = [
 
 module.exports = {
   createInterviewValidation,
+  nextQuestionValidation,
   autosaveValidation,
   pauseValidation,
   listInterviewValidation

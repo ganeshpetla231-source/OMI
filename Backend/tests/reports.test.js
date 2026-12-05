@@ -2,6 +2,7 @@ const request = require("supertest");
 const mongoose = require("mongoose");
 const { MongoMemoryServer } = require("mongodb-memory-server");
 const app = require("../app");
+const mockOllamaFetch = require("./mockOllamaFetch");
 
 let mongo;
 
@@ -15,8 +16,13 @@ afterAll(async () => {
   await mongo.stop();
 });
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 beforeEach(async () => {
   await mongoose.connection.db.dropDatabase();
+  mockOllamaFetch();
 });
 
 async function register(name) {

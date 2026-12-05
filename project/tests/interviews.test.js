@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { AppError } from '../server/errors.js';
 import { buildReport, evaluateInterviewAnswer, generateQuestion, parseEvaluation } from '../server/interviews.js';
 
 const goodEvaluation = {
@@ -30,11 +31,42 @@ test('interview feedback accepts the required JSON shape and range', () => {
     score: 0,
     missing: []
   }), { isFinal: true }));
-  assert.throws(() => parseEvaluation(JSON.stringify({
+  const zeroScore = parseEvaluation(JSON.stringify({
     ...goodEvaluation,
     score: 0
-  }), { isFinal: true }));
+  }), { isFinal: true });
+  assert.deepEqual(zeroScore.good, []);
   assert.equal(parseEvaluation(JSON.stringify({ ...goodEvaluation, next_question: '' }), { isFinal: true }).next_question, '');
+});
+
+test('interview feedback bounds model-generated coverage metadata', () => {
+  const parsed = parseEvaluation(JSON.stringify({
+    ...goodEvaluation,
+    covered_topics: [' React state ', '', 9, 'a'.repeat(200), 'topic 5', 'topic 6', 'topic 7']
+  }));
+  assert.deepEqual(parsed.covered_topics, ['React state', 'a'.repeat(160), 'topic 5', 'topic 6', 'topic 7']);
+});
+
+test('zero-score feedback discards model-generated strengths', () => {
+  const parsed = parseEvaluation(JSON.stringify({
+    ...goodEvaluation,
+    score: 0,
+    good: ['A positive strength that contradicts a zero score.'],
+    missing: ['The answer did not address the question.']
+  }));
+  assert.deepEqual(parsed.good, []);
+});
+
+test('interview feedback rejects copied feedback questions and normalizes malformed follow-ups', () => {
+  assert.throws(() => parseEvaluation(JSON.stringify({
+    ...goodEvaluation,
+    good: ['How does React state work?']
+  })));
+  const parsed = parseEvaluation(JSON.stringify({
+    ...goodEvaluation,
+    next_question: 'How does state work? Also, how does it update? 🧵user'
+  }));
+  assert.equal(parsed.next_question, 'How does state work?');
 });
 
 test('invalid model JSON is retried once and valid feedback is returned', async () => {
@@ -54,7 +86,73 @@ test('invalid model JSON is retried once and valid feedback is returned', async 
   assert.equal(result.score, 8);
 });
 
-test('invalid model JSON after one retry surfaces an explicit error', async () => {
+test('interview feedback retries Ollama token-repeat failures with stronger repetition control', async () => {
+  const optionsSeen = [];
+  let calls = 0;
+  const result = await evaluateInterviewAnswer({
+    chat: async (_messages, options) => {
+      optionsSeen.push(options.options);
+      calls += 1;
+      if (calls === 1) {
+        throw new AppError(502, 'OLLAMA_ERROR', 'Ollama request failed (500): {"error":"prediction aborted, token repeat limit reached"}');
+      }
+      return JSON.stringify(goodEvaluation);
+    }
+  }, {
+    topic: 'React',
+    difficulty: 'easy',
+    question: 'How does context update consumers?',
+    answer: 'Consumers rerender when the context value changes.'
+  });
+
+  assert.equal(result.score, goodEvaluation.score);
+  assert.equal(calls, 2);
+  assert.equal(optionsSeen[0].repeat_penalty, 1.15);
+  assert.equal(optionsSeen[1].repeat_penalty, 1.2);
+});
+
+test('placeholder evaluation is retried with concrete guidance for irrelevant answers', async () => {
+  let calls = 0;
+  let retryPrompt = '';
+  const invalid = {
+    score: 0,
+    good: [],
+    missing: [],
+    better_answer: '',
+    next_question: '',
+    covered_topics: [],
+    coverage_complete: false
+  };
+  const valid = {
+    score: 0,
+    good: [],
+    missing: ['The answer does not address connection pool exhaustion.'],
+    better_answer: 'Monitor pool usage, apply timeouts and backpressure, then tune pool capacity.',
+    next_question: 'Which pool metrics would you monitor?',
+    covered_topics: [],
+    coverage_complete: false
+  };
+  const result = await evaluateInterviewAnswer({
+    chat: async (messages) => {
+      calls += 1;
+      retryPrompt = messages.at(-1).content;
+      return JSON.stringify(calls === 1 ? invalid : valid);
+    }
+  }, {
+    topic: 'backend engineering',
+    difficulty: 'medium',
+    question: 'How do you detect connection pool exhaustion?',
+    answer: 'I would plan carefully.'
+  });
+
+  assert.equal(calls, 2);
+  assert.match(retryPrompt, /Do not return an empty\/default placeholder object/u);
+  assert.match(retryPrompt, /If the answer is empty or wholly irrelevant, use score 0/u);
+  assert.equal(result.score, 0);
+  assert.match(result.missing[0], /connection pool exhaustion/u);
+});
+
+test('invalid model JSON after retries surfaces an explicit error', async () => {
   let calls = 0;
   await assert.rejects(
     evaluateInterviewAnswer({ chat: async () => { calls += 1; return 'not json'; } }, {
@@ -65,10 +163,40 @@ test('invalid model JSON after one retry surfaces an explicit error', async () =
     }),
     (error) => error.code === 'INVALID_EVALUATION' && error.status === 502
   );
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
 });
 
-test('answer evaluation uses compact coverage context and rejects repeated questions', async () => {
+test('final evaluation retry resets malformed conversation context', async () => {
+  const placeholder = {
+    score: 0,
+    good: [],
+    missing: [],
+    better_answer: '',
+    next_question: '',
+    covered_topics: [],
+    coverage_complete: false
+  };
+  let calls = 0;
+  const result = await evaluateInterviewAnswer({
+    chat: async (messages) => {
+      calls += 1;
+      if (calls < 3) return JSON.stringify(placeholder);
+      assert.equal(messages.length, 2);
+      assert.match(messages[1].content, /Final retry/u);
+      return JSON.stringify(goodEvaluation);
+    }
+  }, {
+    topic: 'communication',
+    difficulty: 'easy',
+    question: 'Tell me about a project.',
+    answer: 'I built a small application.'
+  });
+
+  assert.equal(calls, 3);
+  assert.equal(result.score, goodEvaluation.score);
+});
+
+test('answer evaluation keeps history out of scoring and rejects repeated questions', async () => {
   let calls = 0;
   let prompt = '';
   const result = await evaluateInterviewAnswer({
@@ -94,8 +222,30 @@ test('answer evaluation uses compact coverage context and rejects repeated quest
   assert.equal(calls, 2);
   assert.equal(result.next_question, 'How would you measure success?');
   assert.match(prompt, /Interview round: 2/u);
-  assert.match(prompt, /Covered topics so far:\n- Project planning/u);
-  assert.match(prompt, /Weak areas to revisit:\n- Add a measurable result/u);
+  assert.match(prompt, /CANDIDATE ANSWER \(judge this text only\)/u);
+  assert.doesNotMatch(prompt, /Project planning|Add a measurable result|Asked questions/u);
+});
+
+test('answer evaluation sends only reference sections relevant to the current question', async () => {
+  let prompt = '';
+  await evaluateInterviewAnswer({
+    chat: async (messages) => {
+      prompt = messages[1].content;
+      return JSON.stringify(goodEvaluation);
+    }
+  }, {
+    topic: 'React',
+    difficulty: 'easy',
+    question: 'Why does React state update from the latest pending state?',
+    answer: 'The updater function receives the latest pending state.',
+    sourceText: [
+      '[PDF pages 1, 2]\nReact state updater functions receive the latest pending state.',
+      '[PDF pages 8, 9]\nNode worker threads help isolate CPU-intensive server tasks.'
+    ].join('\n\n')
+  });
+
+  assert.match(prompt, /latest pending state/u);
+  assert.doesNotMatch(prompt, /worker threads/u);
 });
 
 test('answer evaluation checks older questions but allows a deeper follow-up to the current question', async () => {
@@ -153,16 +303,44 @@ test('answer evaluation keeps feedback and selects a checked fallback after repe
   assert.equal(result.next_question, 'What trade-offs would you consider when applying React state management in practice?');
 });
 
+test('answer evaluation generates a distinct reference-grounded question after repeated model output', async () => {
+  const alreadyAsked = 'What is a React component?';
+  const repeatedQuestion = 'How do React components work?';
+  let calls = 0;
+  const result = await evaluateInterviewAnswer({
+    chat: async (messages) => {
+      calls += 1;
+      if (calls <= 3) {
+        return JSON.stringify({ ...goodEvaluation, next_question: repeatedQuestion });
+      }
+      assert.match(messages[1].content, /Reference excerpts/u);
+      return JSON.stringify({ question: 'How does the reference describe component state updates?' });
+    }
+  }, {
+    topic: 'React',
+    difficulty: 'easy',
+    question: alreadyAsked,
+    answer: 'Components render the interface.',
+    sourceText: 'Components receive data through props and manage changing values with state.',
+    askedQuestions: [alreadyAsked, repeatedQuestion]
+  });
+
+  assert.equal(calls, 4);
+  assert.equal(result.next_question, 'How does the reference describe component state updates?');
+  assert.equal(result.score, goodEvaluation.score);
+});
+
 test('report averages scores and highlights weak areas', () => {
   const report = buildReport({
     id: 'interview-1',
     topic: 'backend',
     turns: [
-      { feedback: { score: 6, missing: ['Mention trade-offs'] } },
-      { feedback: { score: 9, missing: ['Discuss testing'] } }
+      { responseTimeMs: 200, feedback: { score: 6, missing: ['Mention trade-offs'] } },
+      { responseTimeMs: 600, feedback: { score: 9, missing: ['Discuss testing'] } }
     ]
   });
   assert.equal(report.averageScore, 7.5);
+  assert.equal(report.averageResponseTimeMs, 400);
   assert.deepEqual(report.weakTopics, ['Mention trade-offs']);
   assert.deepEqual(report.whatToStudyNext, ['Mention trade-offs', 'Discuss testing']);
 });
@@ -177,6 +355,26 @@ test('question generation validates structured output and retries once', async (
   }, { topic: 'React', difficulty: 'easy' });
   assert.equal(calls, 2);
   assert.equal(question, 'How do you debug a UI?');
+});
+
+test('question generation retries when the model returns multiple questions', async () => {
+  let calls = 0;
+  const prompt = [];
+  const question = await generateQuestion({
+    chat: async (messages) => {
+      calls += 1;
+      prompt.push(messages.at(-1).content);
+      return JSON.stringify({
+        question: calls === 1
+          ? 'How should requests handle errors? Explain the retry behavior.'
+          : 'How do you prevent duplicate requests?'
+      });
+    }
+  }, { topic: 'API reliability', difficulty: 'medium' });
+
+  assert.equal(calls, 2);
+  assert.match(prompt[1], /one question string/u);
+  assert.equal(question, 'How do you prevent duplicate requests?');
 });
 
 test('question generation retries with a distinct aspect when the model repeats a question', async () => {
@@ -244,6 +442,24 @@ test('question generation uses a checked topic fallback when an ungrounded model
     askedQuestions: [previous]
   });
   assert.equal(question, 'What trade-offs would you consider when applying voice interfaces in practice?');
+});
+
+test('question generation uses a distinct question grounded in PDF text when the model repeats twice', async () => {
+  const previous = 'How do React components receive data?';
+  const question = await generateQuestion({
+    chat: async () => JSON.stringify({ question: previous })
+  }, {
+    topic: 'React',
+    difficulty: 'easy',
+    sourceText: 'Components receive values through props. State updates trigger a render. Lift shared state to a common parent when multiple components need it.',
+    askedQuestions: [previous]
+  });
+
+  assert.equal(
+    question,
+    'According to the PDF, what does this point mean: "Components receive values through props"?'
+  );
+  assert.notEqual(question, previous);
 });
 
 test('question generation rejects invalid output after one retry', async () => {

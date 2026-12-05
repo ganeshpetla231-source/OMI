@@ -43,7 +43,13 @@ function validateResumeSignatureMiddleware(req, res, next) {
   if (!req.file) return next(new ApiError(400, "Resume file is required"));
   const ext = path.extname(req.file.originalname).toLowerCase();
   try {
-    const buffer = fs.readFileSync(req.file.path);
+    const descriptor = fs.openSync(req.file.path, "r");
+    const buffer = Buffer.alloc(8);
+    try {
+      fs.readSync(descriptor, buffer, 0, buffer.length, 0);
+    } finally {
+      fs.closeSync(descriptor);
+    }
     let valid = false;
     if (ext === ".pdf") valid = buffer.subarray(0, 5).toString("ascii") === "%PDF-";
     if (ext === ".docx") valid = buffer.subarray(0, 2).toString("ascii") === "PK";

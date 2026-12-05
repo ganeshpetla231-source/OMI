@@ -26,7 +26,7 @@ function createTemplateQuestion(payload, index) {
   const skill = payload.skills?.[index % Math.max(1, payload.skills.length)] || payload.skill || payload.category;
   return {
     questionId: `template-${payload.category || 'general'}-${index + 1}`,
-    text: `Describe how you would approach a ${skill} challenge and measure the result.`,
+    text: `Describe how you would approach a ${skill} challenge and measure the result (scenario ${index + 1}).`,
     expectedAnswer: 'Explain the context, your approach, the actions you took, and the outcome.',
     keywords: ['approach', 'action', 'result'],
     evaluationCriteria: ['Explain a clear approach', 'Describe the outcome'],
@@ -37,8 +37,46 @@ function createTemplateQuestion(payload, index) {
   };
 }
 
+export async function appendLocalInterviewQuestion(interviewId, afterQuestionIndex) {
+  const snapshot = await getInterviewSnapshot(interviewId);
+  if (!snapshot?.interview) throw new Error('Interview not found in saved interview data.');
+  const interview = snapshot.interview;
+  if (!['in_progress', 'paused'].includes(interview.status)) {
+    throw new Error('A new question can only be generated for an active interview.');
+  }
+  if (afterQuestionIndex < interview.questions.length - 1) return interview;
+  if (afterQuestionIndex !== interview.questions.length - 1) {
+    throw new Error('The current question has not been generated.');
+  }
+
+  const filters = {
+    category: interview.category,
+    jobRole: interview.jobRole,
+    difficulty: interview.difficulty,
+    language: interview.language,
+  };
+  const available = await listLocalQuestions({ ...filters, page: 1, limit: Number.MAX_SAFE_INTEGER });
+  const seenIds = new Set(interview.questions.map((question) => question.questionId));
+  const seenTexts = new Set(interview.questions.map((question) => question.text.trim().toLowerCase()));
+  const candidates = available.items.filter((question) => (
+    !seenIds.has(question.id) && !seenTexts.has(question.text.trim().toLowerCase())
+  ));
+  const next = candidates.length
+    ? toQuestionSnapshot(candidates[Math.floor(Math.random() * candidates.length)])
+    : createTemplateQuestion(interview, interview.questions.length);
+  const updated = {
+    ...interview,
+    questions: [...interview.questions, next],
+    currentIndex: interview.questions.length,
+    questionCount: interview.questions.length + 1,
+    updatedAt: new Date().toISOString(),
+  };
+  await saveInterviewSnapshot({ ...snapshot, interview: updated, currentIndex: updated.currentIndex });
+  return updated;
+}
+
 export async function createLocalInterview(payload, prefix = 'local_') {
-  const count = Number(payload.questionCount) || 5;
+  const count = 1;
   const filters = {
     category: payload.category,
     jobRole: payload.jobRole,
@@ -50,11 +88,6 @@ export async function createLocalInterview(payload, prefix = 'local_') {
     const generated = await generateQuestionsFromNote(payload.noteId, { ...filters, count });
     selected = generated.items.map(toQuestionSnapshot);
   } else if (payload.source === 'resume') {
-    if (prefix !== 'mock_') {
-      const error = new Error('Resume-based interviews require an internet connection.');
-      error.code = 'RESUME_ONLINE_REQUIRED';
-      throw error;
-    }
     const generated = await generateQuestionsFromResume(payload.resumeId, { ...filters, count });
     selected = generated.items.map(toQuestionSnapshot);
   } else {
@@ -91,6 +124,7 @@ export async function createLocalInterview(payload, prefix = 'local_') {
     id: createId(prefix),
     clientId: createId(),
     ...payload,
+    questionCount: selected.length,
     questions: selected,
     status: 'draft',
     currentIndex: 0,

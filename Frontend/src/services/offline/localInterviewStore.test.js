@@ -63,7 +63,7 @@ describe('local interview store', () => {
     await expect(store.listQueuedAnswers()).resolves.toEqual([]);
   });
 
-  it('completes a five-question mock interview with saved answers', async () => {
+  it('completes a 30-question mock interview with questions appended one at a time', async () => {
     const { mockInterviewsApi } = await import('../mock/interviewsApi');
     const { mockAnswersApi } = await import('../mock/answersApi');
     const interview = await mockInterviewsApi.create({
@@ -79,9 +79,11 @@ describe('local interview store', () => {
       source: 'bank',
     });
     await mockInterviewsApi.start(interview.id);
+    expect(interview.questions).toHaveLength(1);
 
-    for (let questionIndex = 0; questionIndex < interview.questions.length; questionIndex += 1) {
-      const question = interview.questions[questionIndex];
+    let activeInterview = interview;
+    for (let questionIndex = 0; questionIndex < 30; questionIndex += 1) {
+      const question = activeInterview.questions[questionIndex];
       await mockAnswersApi.submit(interview.id, {
         questionId: question.questionId,
         questionIndex,
@@ -90,10 +92,14 @@ describe('local interview store', () => {
         source: 'text',
         timeTakenSeconds: 30,
       });
+      if (questionIndex < 29) {
+        activeInterview = await mockInterviewsApi.nextQuestion(interview.id, { afterQuestionIndex: questionIndex });
+      }
     }
 
     const completed = await mockInterviewsApi.complete(interview.id, { elapsedSeconds: 150 });
-    expect(completed).toMatchObject({ status: 'completed', elapsedSeconds: 150 });
+    expect(completed).toMatchObject({ status: 'completed', elapsedSeconds: 150, questionCount: 30 });
+    expect(completed.questions).toHaveLength(30);
     expect(completed.totalScore).toBeGreaterThan(0);
     expect(completed.totalScore).toBeLessThan(100);
     await expect(mockAnswersApi.list(interview.id)).resolves.toMatchObject({

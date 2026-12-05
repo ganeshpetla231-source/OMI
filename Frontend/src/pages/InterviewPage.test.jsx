@@ -15,6 +15,7 @@ vi.mock('../services/api/interviewsApi', () => ({
     start: vi.fn(),
     pause: vi.fn(),
     complete: vi.fn(),
+    nextQuestion: vi.fn(),
   },
 }));
 
@@ -92,6 +93,21 @@ describe('InterviewPage', () => {
     interviewsApi.start.mockImplementation(async (id) => makeInterview({ id, status: 'in_progress' }));
     interviewsApi.pause.mockImplementation(async (id, updates) => makeInterview({ id, ...updates, status: 'paused' }));
     interviewsApi.complete.mockImplementation(async (id, updates) => makeInterview({ id, ...updates, status: 'completed', totalScore: 75 }));
+    interviewsApi.nextQuestion.mockImplementation(async (id, { afterQuestionIndex }) => {
+      const current = makeInterview({ id });
+      const priorQuestions = current.questions.slice(0, afterQuestionIndex + 1);
+      return {
+        ...current,
+        questions: [...priorQuestions, {
+          questionId: `generated-${afterQuestionIndex + 2}`,
+          text: `Generated question ${afterQuestionIndex + 2}`,
+          skill: 'Problem solving',
+          keywords: ['plan'],
+          timeLimitSeconds: 30,
+        }],
+        currentIndex: afterQuestionIndex + 1,
+      };
+    });
   });
 
   afterEach(() => {
@@ -134,70 +150,33 @@ describe('InterviewPage', () => {
     }, { timeout: 2500 });
   });
 
-  it('calculates the countdown from timestamps rather than interval tick counts', async () => {
-    vi.useFakeTimers();
-    const startTime = new Date('2026-11-25T10:00:00.000Z');
-    vi.setSystemTime(startTime);
-    const interview = makeInterview({
-      duration: 5,
-      practiceType: 'timed',
-      startedAt: startTime.toISOString(),
-      lastResumedAt: startTime.toISOString(),
-      updatedAt: startTime.toISOString(),
-    });
+  it('does not impose a time limit on legacy timed interviews', async () => {
+    const interview = makeInterview({ practiceType: 'timed' });
     interviewsApi.get.mockResolvedValue(interview);
 
     renderInterview({ interview });
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Resume interview' }));
-    await act(async () => { await Promise.resolve(); });
-    expect(screen.getByLabelText('Time remaining')).toHaveTextContent('05:00');
-
-    await act(async () => { vi.advanceTimersByTime(3100); });
-    expect(screen.getByLabelText('Time remaining')).toHaveTextContent('04:57');
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume interview' }));
+    expect(await screen.findByText('No question or time limit. Click End when you’re ready.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Time remaining')).not.toBeInTheDocument();
+    expect(interviewsApi.complete).not.toHaveBeenCalled();
   });
 
-  it('submits the current answer and advances when a timed question expires', async () => {
-    vi.useFakeTimers();
-    const startTime = new Date('2026-11-25T10:00:00.000Z');
-    vi.setSystemTime(startTime);
+  it('submits an answer and requests the next question only after the user advances', async () => {
     const interview = makeInterview({
-      practiceType: 'timed',
-      questions: [
-        { questionId: 'question-1', text: 'Describe a challenge you solved.', timeLimitSeconds: 2 },
-        { questionId: 'question-2', text: 'How do you organize your work?', timeLimitSeconds: 30 },
-      ],
-      startedAt: startTime.toISOString(),
-      lastResumedAt: startTime.toISOString(),
-      updatedAt: startTime.toISOString(),
+      questions: [{ questionId: 'question-1', text: 'Describe a challenge you solved.', timeLimitSeconds: 2 }],
+      questionCount: 1,
     });
     interviewsApi.get.mockResolvedValue(interview);
 
-    renderInterview({ interview });
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Resume interview' }));
-    await act(async () => { await Promise.resolve(); });
-    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'I made a plan.' } });
+    renderInterview({ interview, state: { interview, enterInterview: true } });
+    fireEvent.change(await screen.findByLabelText('Your answer'), { target: { value: 'I made a plan.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit & next' }));
 
-    await act(async () => {
-      vi.advanceTimersByTime(2000);
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    expect(screen.getByText('How do you organize your work?')).toBeInTheDocument();
+    expect(await screen.findByText('Generated question 2')).toBeInTheDocument();
+    expect(interviewsApi.nextQuestion).toHaveBeenCalledWith(interview.id, { afterQuestionIndex: 0 });
     expect(answersApi.submit).toHaveBeenCalledWith(interview.id, expect.objectContaining({
       answerText: 'I made a plan.',
       status: 'answered',
-      timeTakenSeconds: 2,
     }));
   });
 
@@ -270,7 +249,7 @@ describe('InterviewPage', () => {
     fireEvent.change(screen.getByLabelText('Result'), { target: { value: 'We shipped on schedule.' } });
     expect(screen.getByText('STAR sections completed: 4 of 4. Each section is checked in your score.')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Submit & finish' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit & next' }));
     await waitFor(() => {
       expect(answersApi.submit).toHaveBeenCalledWith(interview.id, expect.objectContaining({
         answerText: expect.stringContaining('Situation: A project was delayed.'),

@@ -8,7 +8,7 @@
     "dev:client": "vite --host 127.0.0.1",
     "build": "vite build",
     "start": "npm run build && node server/index.js",
-    "test": "node --test",
+    "test": "node --require ../scripts/offlineNetworkGuard.cjs --test",
     "postinstall": "node scripts/copy-ocr-assets.js"
   },
   "dependencies": {

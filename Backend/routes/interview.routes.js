@@ -4,6 +4,7 @@ const validate = require("../middleware/validate");
 const controller = require("../controllers/interviewController");
 const {
   createInterviewValidation,
+  nextQuestionValidation,
   autosaveValidation,
   pauseValidation,
   listInterviewValidation
@@ -22,5 +23,6 @@ router.post("/interviews/:id/start", protect, controller.startInterview);
 router.post("/interviews/:id/pause", protect, pauseValidation, validate, controller.pauseInterview);
 router.post("/interviews/:id/resume", protect, controller.resumeInterview);
 router.post("/interviews/:id/complete", protect, controller.completeInterview);
+router.post("/interviews/:id/next-question", protect, nextQuestionValidation, validate, controller.generateNextQuestion);
 
 module.exports = router;

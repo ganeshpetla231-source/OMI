@@ -23,11 +23,13 @@ start.bat
 
 Open <http://127.0.0.1:4174>. Keep Ollama running; on Windows, its desktop app normally starts the local service. Ports, local model names, and asset sources are configured in `.env`. The app uses retrieval over the PDF; setup does not train a model.
 
-The app accepts PDFs up to 150 MB and 2,000 pages. Uploads are streamed to `data/uploads/`; pages are processed one at a time in the local server, with page progress and chunks saved after each page. An interrupted job resumes when the server starts again. A document can be used as soon as its first chunks are embedded. Scanned pages use local English and Telugu OCR. Completed text and page-aware embeddings are stored locally under `data/`; temporary uploaded PDFs are removed after processing. Password-protected and invalid PDFs report explicit errors.
+The app accepts PDFs up to 500 MB and 2,000 pages, with numeric upload progress. Uploads are streamed to `data/uploads/`; pages are processed one at a time in the local server, with page progress and chunks saved after each page. An interrupted job resumes when the server starts again. A document can be used as soon as its first chunks are embedded. Scanned pages use local English and Telugu OCR. Completed text and page-aware embeddings are stored locally under `data/`; temporary uploaded PDFs are removed after processing. Password-protected and invalid PDFs report explicit errors.
+
+Offline PDF Coach answers use only the most relevant PDF excerpts and display their source pages. If the PDF does not contain enough information, the app says so instead of filling the gap with general knowledge.
 
 ## Unlimited, resumable interviews
 
-Start an interview with a topic, difficulty, and optional PDF. Questions are generated one at a time with no question or time limit. The local model tracks asked questions, covered concepts, and weak areas; after the main coverage is complete it switches to deeper follow-ups. Use **Pause and save** to leave an active session, then select it under **Recent sessions** to resume. Answers are saved before evaluation, so a saved answer can be retried if the app or local model stops. Use **End interview** when ready to create the final report.
+Start an interview with a topic, difficulty, and optional PDF. Questions are generated one at a time with no question or time limit. The local model tracks asked questions, covered concepts, and weak areas; after the main coverage is complete it switches to deeper follow-ups. Repeated question embeddings are cached locally, PDF context is bounded, and evaluation prepares the next question in the same model response. Each turn and the final report show local model response time. Use **Pause and save** to leave an active session, then select it under **Recent sessions** to resume. Answers are saved before evaluation, so a saved answer can be retried if the app or local model stops. Use **End interview** when ready to create the final report.
 
 ## Local voice
 
@@ -36,9 +38,10 @@ Use **Hear question** to play a question with the configured local Piper voice. 
 ## Verify offline operation
 
 1. Complete setup and start Ollama while internet access is available; confirm both models are present with `ollama list`.
-2. Stop the app, disconnect the computer from the internet using your normal network controls, and run `npm start` again.
+2. Stop the app, disconnect the computer from the internet using your normal network controls, and run `start.bat` from the repository root.
 3. Open <http://127.0.0.1:4174>, upload a PDF (including a scanned page if available), ask a question, and complete an interview.
 4. Confirm the app works locally. The required model weights and npm dependencies must already be downloaded; the app does not fetch models or browser assets at runtime.
+5. From the repository root, run `.\offline-check.ps1`; inspect `offline-report.txt`. A non-zero exit means one or more local checks failed or the public HTTPS probe was reachable.
 
 For a quick local service check, open <http://127.0.0.1:4174/api/health>. It reports whether Ollama and both configured models are available. The app binds to loopback (`127.0.0.1`) and does not expose a network listener.
 
@@ -78,5 +81,7 @@ This writes `training/evaluation-results.jsonl` with reference, base, and fine-t
 ```powershell
 npm test
 npm run build
+cd ..
+npm run test:offline
 python -m unittest discover -s training/tests -t . -v
 ```

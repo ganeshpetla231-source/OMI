@@ -82,6 +82,29 @@ export function createSpeechService({
   piperVoiceConfig = config.piperVoiceConfig
 } = {}) {
   return {
+    async capabilities() {
+      const available = async (filePath) => {
+        try {
+          await fs.access(filePath);
+          return true;
+        } catch (error) {
+          if (error.code === 'ENOENT') return false;
+          throw error;
+        }
+      };
+      const [whisperBinary, whisperModelFile, piperBinary, voiceModel, voiceConfig] = await Promise.all([
+        available(whisperExecutable),
+        available(whisperModel),
+        available(piperExecutable),
+        available(piperVoiceModel),
+        available(piperVoiceConfig)
+      ]);
+      return {
+        transcription: whisperBinary && whisperModelFile,
+        synthesis: piperBinary && voiceModel && voiceConfig
+      };
+    },
+
     async transcribe(audioPath) {
       await Promise.all([
         requireAsset(whisperExecutable, 'Whisper executable', 'WHISPER_NOT_INSTALLED'),

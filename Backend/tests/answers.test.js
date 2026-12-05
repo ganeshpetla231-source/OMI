@@ -5,6 +5,7 @@ const app = require("../app");
 const Answer = require("../models/Answer");
 const Interview = require("../models/Interview");
 const Question = require("../models/Question");
+const mockOllamaFetch = require("./mockOllamaFetch");
 
 let mongo;
 
@@ -18,8 +19,13 @@ afterAll(async () => {
   await mongo.stop();
 });
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 beforeEach(async () => {
   await mongoose.connection.db.dropDatabase();
+  mockOllamaFetch();
 });
 
 async function register(name) {

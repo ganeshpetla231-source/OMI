@@ -17,6 +17,7 @@ import {
   getInterviewSnapshot,
   listInterviewSnapshots,
   removeInterviewSnapshot,
+  appendLocalInterviewQuestion,
   saveInterviewSnapshot,
 } from '../offline/localInterviewStore';
 import { GUEST_MODE_KEY } from '../../utils/authStorage';
@@ -62,6 +63,10 @@ const realInterviewsApi = {
     const response = await apiClient.post(`/interviews/${encodeURIComponent(id)}/complete`, payload);
     return response.data?.interview || response.data;
   },
+  async nextQuestion(id, payload) {
+    const response = await apiClient.post(`/interviews/${encodeURIComponent(id)}/next-question`, payload);
+    return response.data?.interview || response.data;
+  },
 };
 
 function isLocalInterview(id) {
@@ -69,8 +74,7 @@ function isLocalInterview(id) {
 }
 
 function useLocalSource() {
-  return localStorage.getItem(GUEST_MODE_KEY) === 'true'
-    || (typeof navigator !== 'undefined' && !navigator.onLine);
+  return localStorage.getItem(GUEST_MODE_KEY) === 'true';
 }
 
 function sourceApi() {
@@ -84,6 +88,7 @@ function sourceApi() {
       start: startLocalInterview,
       pause: pauseLocalInterview,
       complete: completeLocalInterview,
+      nextQuestion: (id, payload) => appendLocalInterviewQuestion(id, payload.afterQuestionIndex),
     };
   }
   return import.meta.env.VITE_USE_MOCK === 'true' ? mockInterviewsApi : realInterviewsApi;
@@ -235,6 +240,7 @@ async function call(method, args) {
     if (method === 'start') updated = await startLocalInterview(id);
     if (method === 'pause') updated = await pauseLocalInterview(id, args[1]?.elapsedSeconds);
     if (method === 'complete') updated = await completeLocally(id, args[1]);
+    if (method === 'nextQuestion') updated = await appendLocalInterviewQuestion(id, args[1].afterQuestionIndex);
     if (updated && id.startsWith('local_')) {
       if (method === 'remove') await cancelQueuedInterview(id);
       else await queueInterviewOperation(method, id, method === 'complete'
@@ -245,6 +251,9 @@ async function call(method, args) {
   }
 
   if (api !== realInterviewsApi && id && useLocalSource()) {
+    if (method === 'nextQuestion') {
+      return appendLocalInterviewQuestion(id, args[1].afterQuestionIndex);
+    }
     const savedBefore = method === 'remove' ? await getInterviewSnapshot(id) : null;
     const evaluation = method === 'complete' ? await answersApi.evaluate(id) : null;
     const request = evaluation
@@ -312,4 +321,5 @@ export const interviewsApi = {
   start: (id, payload) => call('start', [id, payload]),
   pause: (id, payload) => call('pause', [id, payload]),
   complete: (id, payload) => call('complete', [id, payload]),
+  nextQuestion: (id, payload) => call('nextQuestion', [id, payload]),
 };

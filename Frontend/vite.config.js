@@ -4,7 +4,20 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
   server: {
+    host: '127.0.0.1',
     port: 5173,
+    strictPort: true,
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:5000',
+        changeOrigin: true,
+      },
+      '/coach-api': {
+        target: 'http://127.0.0.1:4174',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/coach-api/u, '/api'),
+      },
+    },
   },
   build: {
     rollupOptions: {
@@ -79,6 +92,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: './src/test/setup.js',
+    exclude: ['**/node_modules/**', '**/dist/**', 'tests/offline/**'],
     restoreMocks: true,
     testTimeout: 10_000,
     env: {

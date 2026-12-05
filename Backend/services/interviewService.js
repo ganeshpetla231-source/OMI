@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const Interview = require("../models/Interview");
+const Answer = require("../models/Answer");
 const { generateQuestions } = require("./questionGenerator");
 const ApiError = require("../utils/ApiError");
 
@@ -25,7 +26,7 @@ async function createInterview(userId, setup) {
   }
 
   const generated = await generateQuestions({
-    count: setup.questionCount,
+    count: 1,
     category: setup.category,
     difficulty: setup.difficulty,
     language: setup.language,
@@ -47,7 +48,7 @@ async function createInterview(userId, setup) {
     user: userId,
     clientId: setup.clientId,
     duration: setup.duration,
-    questionCount: setup.questionCount,
+    questionCount: questions.length,
     category: setup.category,
     difficulty: setup.difficulty,
     language: setup.language,
@@ -64,9 +65,81 @@ async function createInterview(userId, setup) {
 
   return {
     interview,
-    idempotent: false,
-    fewerQuestions: questions.length < setup.questionCount
+    idempotent: false
   };
+}
+
+async function generateNextQuestion(userId, id, afterQuestionIndex) {
+  const interview = await findOwnedInterview(userId, id);
+  if (!["in_progress", "paused"].includes(interview.status)) {
+    throw new ApiError(400, "A new question can only be generated for an active interview");
+  }
+  if (afterQuestionIndex >= interview.questions.length) {
+    throw new ApiError(409, "The current question has not been generated");
+  }
+  if (afterQuestionIndex < interview.questions.length - 1) {
+    return interview;
+  }
+
+  const recentSnapshots = interview.questions.slice(-4);
+  const recentAnswers = await Answer.find({
+    interview: interview._id,
+    questionId: { $in: recentSnapshots.map((question) => question.questionId) }
+  }).select("questionId answerText status").lean();
+  const answersByQuestion = new Map(recentAnswers.map((answer) => [answer.questionId, answer]));
+  const context = {
+    category: interview.category,
+    difficulty: interview.difficulty,
+    language: interview.language,
+    jobRole: interview.jobRole,
+    skills: interview.skills,
+    questionNumber: interview.questions.length + 1,
+    coveredTopics: [...new Set(interview.questions.slice(-8).map((question) => question.skill).filter(Boolean))],
+    recentTurns: recentSnapshots.map((question) => ({
+      question: question.text,
+      answer: answersByQuestion.get(question.questionId)?.status === "answered"
+        ? answersByQuestion.get(question.questionId).answerText
+        : ""
+    }))
+  };
+  const generated = await generateQuestions({
+    count: 1,
+    category: interview.category,
+    difficulty: interview.difficulty,
+    language: interview.language,
+    jobRole: interview.jobRole,
+    skills: interview.skills,
+    noteId: interview.noteId,
+    resumeId: interview.resumeId,
+    userId,
+    excludedQuestionIds: interview.questions.map((question) => question.questionId),
+    excludedTexts: interview.questions.map((question) => question.text),
+    recentTurns: context.recentTurns,
+    coveredTopics: context.coveredTopics,
+    questionNumber: interview.questions.length + 1,
+  });
+  const question = freezeQuestions(generated.questions, interview.style)[0];
+  if (!question) throw new ApiError(500, "Could not generate the next interview question");
+
+  const updated = await Interview.findOneAndUpdate(
+    {
+      _id: interview._id,
+      user: userId,
+      status: { $in: ["in_progress", "paused"] },
+      questions: { $size: afterQuestionIndex + 1 }
+    },
+    {
+      $push: { questions: question },
+      $set: { currentIndex: afterQuestionIndex + 1 },
+      $inc: { questionCount: 1 }
+    },
+    { new: true, runValidators: true }
+  );
+  if (updated) return updated;
+
+  const latest = await findOwnedInterview(userId, id);
+  if (latest.questions.length > afterQuestionIndex + 1) return latest;
+  throw new ApiError(409, "Interview changed while generating the next question. Please retry.");
 }
 
 async function findOwnedInterview(userId, id) {
@@ -223,6 +296,7 @@ async function completeInterview(userId, id, clientEvaluation) {
 
 module.exports = {
   createInterview,
+  generateNextQuestion,
   findOwnedInterview,
   listInterviews,
   autosaveInterview,

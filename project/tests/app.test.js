@@ -236,6 +236,42 @@ test('Q&A streams grounded text and the retrieved PDF page numbers', async () =>
     assert.match(body, /A concise answer/);
     assert.match(body, /"pages":\[3\]/);
     assert.match(streamedMessages[0][1].content, /PDF page 3/);
+    assert.match(streamedMessages[0][0].content, /using only the supplied PDF excerpts/u);
+    assert.match(streamedMessages[0][0].content, /Do not add general knowledge/u);
+  });
+});
+
+test('Q&A without relevant PDF excerpts says the answer is not in the PDF', async () => {
+  let prompt = '';
+  const document = {
+    id: 'doc-1',
+    name: 'notes.pdf',
+    chunks: [{ id: 'chunk-1', text: 'The service stores data in PostgreSQL.', pages: [3], embedding: [0, 1] }]
+  };
+  const app = createApp({
+    ollama: {
+      chatModel: 'qwen3:4b',
+      embeddingModel: 'nomic-embed-text',
+      requireModel: async () => {},
+      embed: async () => [[1, 0]],
+      streamChat: async (messages, onToken) => {
+        prompt = messages[0].content;
+        onToken('The PDF does not contain enough information.');
+      }
+    },
+    documentStorage: { list: async () => [document], find: async () => document }
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/ask`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'What color is the dashboard?', documentId: 'doc-1' })
+    });
+    const body = await response.text();
+    assert.match(body, /event: notice/u);
+    assert.match(body, /The PDF does not contain enough information/u);
+    assert.match(prompt, /Do not guess or add general knowledge/u);
   });
 });
 
@@ -329,6 +365,8 @@ test('unlimited interview tracks coverage, avoids repeats, and ends with a repor
         });
         const result = await answerResponse.json();
         assert.equal(answerResponse.status, 200);
+        assert.ok(Number.isFinite(result.responseTimeMs));
+        assert.ok(result.responseTimeMs >= 0);
         assert.equal(result.finished, false);
         assert.equal(result.nextQuestionIndex, index + 1);
         assert.equal(result.nextQuestion, `What is concept ${index + 1}?`);
@@ -345,8 +383,8 @@ test('unlimited interview tracks coverage, avoids repeats, and ends with a repor
     }
 
     assert.match(latestEvaluationPrompt, /Interview round: 2/u);
-    assert.match(latestEvaluationPrompt, /Covered topics so far/u);
-    assert.match(latestEvaluationPrompt, /Asked questions \(most recent 12\)/u);
+    assert.match(latestEvaluationPrompt, /CANDIDATE ANSWER \(judge this text only\)/u);
+    assert.doesNotMatch(latestEvaluationPrompt, /Covered topics|Asked questions/u);
     assert.equal(saved[0].turns.length, 51);
     assert.equal(saved[0].round, 2);
     assert.equal(saved[0].coveredTopics.length, 51);

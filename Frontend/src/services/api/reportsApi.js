@@ -156,7 +156,7 @@ const realReportsApi = {
     return { report, offline: false };
   },
   async download(id) {
-    const response = await apiClient.get(`/reports/${encodeURIComponent(id)}/pdf`, { responseType: 'blob' });
+    const response = await apiClient.get(`/reports/${encodeURIComponent(id)}/download`, { responseType: 'blob' });
     return {
       blob: response.data,
       filename: filenameFromContentDisposition(response.headers?.['content-disposition']),

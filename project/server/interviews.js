@@ -27,6 +27,59 @@ function normalizeQuestion(question) {
   return question.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/gu, ' ').trim();
 }
 
+function containsRoleArtifact(text) {
+  return /(?:🧵|🧹)\s*(?:user|assistant)\s*$/iu.test(text)
+    || /<\|(?:user|assistant)\|>/iu.test(text);
+}
+
+function normalizeFollowUpQuestion(text) {
+  const cleanText = text
+    .replace(/(?:🧵|🧹)\s*(?:user|assistant)\s*$/iu, '')
+    .replace(/<\|(?:user|assistant)\|>/giu, '')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  const questionEnd = cleanText.indexOf('?');
+  const firstQuestion = questionEnd >= 0
+    ? cleanText.slice(0, questionEnd + 1)
+    : cleanText.split(/[.!]\s*/u, 1)[0];
+  const concise = firstQuestion.split(/\s+/u).slice(0, 25).join(' ');
+  return concise ? `${concise.replace(/[?.!]+$/u, '')}?` : '';
+}
+
+function isFeedbackStatement(text) {
+  return !text.includes('?');
+}
+
+function relevantReferenceText(question, sourceText) {
+  if (!sourceText) return '';
+  const stopWords = new Set([
+    'what', 'when', 'where', 'which', 'that', 'this', 'does', 'your', 'would', 'could',
+    'should', 'from', 'with', 'about', 'have', 'into', 'their', 'there', 'then', 'than',
+    'explain', 'describe', 'discuss', 'give', 'tell', 'happen', 'happens', 'according',
+    'difference', 'between', 'react'
+  ]);
+  const terms = [...new Set(normalizeQuestion(question)
+    .split(' ')
+    .filter((word) => word.length > 3 && !stopWords.has(word)))];
+  const sections = sourceText
+    .split(/(?=\[PDF pages? [^\]]+\])/u)
+    .map((section) => section.trim())
+    .filter(Boolean);
+  if (!terms.length || sections.length < 2) return sourceText.slice(0, 4000);
+
+  const ranked = sections.map((section, index) => ({
+    section,
+    index,
+    matches: terms.reduce((count, term) => count + (normalizeQuestion(section).includes(term) ? 1 : 0), 0)
+  })).filter((item) => item.matches > 0)
+    .sort((left, right) => right.matches - left.matches || left.index - right.index)
+    .slice(0, 2)
+    .sort((left, right) => left.index - right.index);
+  return (ranked.length ? ranked.map((item) => item.section) : sections.slice(0, 1))
+    .map((section) => section.slice(0, 2000))
+    .join('\n\n');
+}
+
 async function repeatsAskedQuestion(ollama, question, askedQuestions, coverageComplete, currentQuestion = null) {
   const normalized = normalizeQuestion(question);
   if (askedQuestions.some((item) => normalizeQuestion(item) === normalized)) return true;
@@ -53,9 +106,24 @@ async function repeatsAskedQuestion(ollama, question, askedQuestions, coverageCo
   });
 }
 
-async function findFallbackQuestion(ollama, topic, askedQuestions, coverageComplete, currentQuestion = null) {
+async function findFallbackQuestion(
+  ollama,
+  topic,
+  askedQuestions,
+  coverageComplete,
+  currentQuestion = null,
+  sourceText = ''
+) {
   const topicLabel = topic.trim().replace(/[?.!]+$/u, '');
+  const referenceSentences = sourceText
+    .replace(/\[PDF pages? [^\]]+\]/gu, '')
+    .split(/(?<=[.!?])\s+|\n+/u)
+    .map((sentence) => sentence.replace(/\s+/gu, ' ').trim())
+    .filter((sentence) => sentence.length >= 30 && sentence.length <= 240);
   const candidates = [
+    ...referenceSentences.map((sentence) => (
+      `According to the PDF, what does this point mean: "${sentence.replace(/[.!?]+$/u, '')}"?`
+    )),
     `What trade-offs would you consider when applying ${topicLabel} in practice?`,
     `What common challenge can arise when working with ${topicLabel}, and how would you address it?`,
     `How would you explain the key purpose of ${topicLabel} to a new team member?`,
@@ -80,32 +148,36 @@ export function parseEvaluation(content, { isFinal = false } = {}) {
   } catch {
     throw new Error('Response contains invalid JSON.');
   }
-  if (
-    !Number.isFinite(value.score) || value.score < 0 || value.score > 10
-    || !Array.isArray(value.good) || !value.good.every((item) => typeof item === 'string')
-    || !Array.isArray(value.missing) || !value.missing.every((item) => typeof item === 'string')
-    || typeof value.better_answer !== 'string'
-    || !value.better_answer.trim()
-    || typeof value.next_question !== 'string'
-    || !Array.isArray(value.covered_topics)
-    || value.covered_topics.length > 5
-    || !value.covered_topics.every((item) => typeof item === 'string' && item.trim().length > 0 && item.length <= 160)
-    || typeof value.coverage_complete !== 'boolean'
-    || value.better_answer.length > 5000
-    || (value.score === 0 && value.good.length > 0)
-    || (value.score > 0 && value.good.length === 0)
-    || (value.score < 7 && value.missing.length === 0)
-    || (!isFinal && !value.next_question.trim())
-  ) {
-    throw new Error('JSON fields do not match the interview feedback format.');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Response must be a JSON object.');
   }
+  const violations = [];
+  if (!Number.isFinite(value.score) || value.score < 0 || value.score > 10) violations.push('score must be a number from 0 to 10');
+  if (!Array.isArray(value.good) || value.good.length > 3 || !value.good.every((item) => typeof item === 'string' && item.trim().length > 0 && item.length <= 240 && isFeedbackStatement(item))) violations.push('good must contain at most three concise declarative feedback statements');
+  if (!Array.isArray(value.missing) || value.missing.length > 3 || !value.missing.every((item) => typeof item === 'string' && item.trim().length > 0 && item.length <= 240 && isFeedbackStatement(item))) violations.push('missing must contain at most three concise declarative feedback statements');
+  if (typeof value.better_answer !== 'string' || !value.better_answer.trim()) violations.push('better_answer must be non-empty text');
+  if (typeof value.better_answer === 'string' && value.better_answer.length > 800) violations.push('better_answer must be 800 characters or fewer');
+  if (typeof value.next_question !== 'string' || (!isFinal && !value.next_question.trim())) violations.push('next_question must be non-empty text unless this is the final turn');
+  const nextQuestion = typeof value.next_question === 'string' && !isFinal
+    ? normalizeFollowUpQuestion(value.next_question)
+    : '';
+  if (!isFinal && !nextQuestion) violations.push('next_question must contain one concise question');
+  if (!Array.isArray(value.covered_topics)) violations.push('covered_topics must be an array');
+  if (typeof value.coverage_complete !== 'boolean') violations.push('coverage_complete must be boolean');
+  if (value.score > 0 && Array.isArray(value.good) && value.good.length === 0) violations.push('good must contain a specific strength when score is above zero');
+  if (value.score < 7 && Array.isArray(value.missing) && value.missing.length === 0) violations.push('missing must contain a specific gap when score is below seven');
+  if (violations.length) throw new Error(`Invalid feedback: ${violations.join('; ')}.`);
+  const coveredTopics = value.covered_topics
+    .filter((item) => typeof item === 'string' && item.trim())
+    .map((item) => item.trim().slice(0, 160))
+    .slice(0, 5);
   return {
     score: value.score,
-    good: value.good,
+    good: value.score === 0 ? [] : value.good,
     missing: value.missing,
     better_answer: value.better_answer,
-    next_question: isFinal ? '' : value.next_question,
-    covered_topics: value.covered_topics,
+    next_question: nextQuestion,
+    covered_topics: coveredTopics,
     coverage_complete: value.coverage_complete
   };
 }
@@ -123,14 +195,12 @@ export async function evaluateInterviewAnswer(ollama, {
   round = 1,
   coverageComplete = false
 }) {
-  const recentQuestions = askedQuestions.slice(-12);
-  const recentCoveredTopics = coveredTopics.slice(-30);
-  const previousWeakAreas = weakAreas.slice(-8);
+  const referenceText = relevantReferenceText(question, sourceText);
   let latestEvaluation;
   const messages = [
     {
       role: 'system',
-      content: 'Evaluate the candidate’s actual answer fairly; do not return placeholder fields. Use supplied reference excerpts for factual expectations when present. Calibrate scores: 0 means empty or wholly irrelevant; 1–3 means mostly incorrect or incomplete; 4–6 means partially correct with important omissions; 7–8 means clear and accurate with minor gaps; 9–10 means complete and strong. Do not score a relevant answer as zero. Return only JSON matching the schema: score 0–10; good and missing as specific, useful short strings; a non-empty better_answer with a concise improved answer; next_question as exactly one relevant interview question; covered_topics as up to five concise concepts demonstrated by this answer; coverage_complete as whether all major topics in the supplied reference have been covered so far. Scores below 7 must include at least one specific missing item. Any score above 0 must include at least one specific good item, and score 0 must not include a good item. Never repeat or merely rephrase any listed asked question. If uncovered concepts remain, ask about one; once coverage is complete, ask a deeper practical follow-up focused on weak areas. When coverage was already complete, keep asking deeper follow-ups.'
+      content: 'Evaluate only what the candidate actually says in their answer to the current question. Reference excerpts are only for checking correctness; they are not evidence that the candidate mentioned a fact. Do not invent strengths or gaps, and never list a point the answer already states as missing. If the answer does not address the question, score 0. Good and missing must be concise declarative statements about the candidate answer, never questions, copied interview questions, page references, or topic labels. Calibrate scores: 0 empty or wholly irrelevant; 1–3 mostly incorrect; 4–6 partially correct with important omissions; 7–8 clear and accurate with minor gaps; 9–10 complete and strong. Return only JSON matching the schema. Keep good and missing to at most two short items, each under 20 words. Keep better_answer to at most two sentences and 45 words; no markdown, code blocks, or examples. Keep next_question to one concise question under 20 words. Keep covered_topics to at most three concepts actually demonstrated in the answer. Scores below 7 need one specific missing item; scores above 0 need one specific good item; score 0 has no good items.'
     },
     {
       role: 'user',
@@ -139,23 +209,59 @@ export async function evaluateInterviewAnswer(ollama, {
         `Difficulty: ${difficulty}`,
         `Interview round: ${round}`,
         `Coverage was already complete: ${coverageComplete ? 'yes' : 'no'}`,
-        `Question: ${question}`,
-        `Candidate answer: ${answer}`,
-        sourceText ? `Reference excerpts:\n${sourceText}` : '',
-        recentQuestions.length ? `Asked questions (most recent ${recentQuestions.length}):\n${recentQuestions.map((item) => `- ${item}`).join('\n')}` : '',
-        recentCoveredTopics.length ? `Covered topics so far:\n${recentCoveredTopics.map((item) => `- ${item}`).join('\n')}` : '',
-        previousWeakAreas.length ? `Weak areas to revisit:\n${previousWeakAreas.map((item) => `- ${item}`).join('\n')}` : '',
+        `CURRENT QUESTION:\n${question}`,
+        `CANDIDATE ANSWER (judge this text only):\n${answer}`,
+        referenceText ? `REFERENCE EXCERPTS (not candidate statements):\n${referenceText}` : '',
         `This is the final question: ${isFinal ? 'yes' : 'no'}.`
       ].filter(Boolean).join('\n\n')
     }
   ];
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const content = await ollama.chat(messages, {
-      format: evaluationSchema,
-      options: { temperature: attempt === 0 ? 0 : 0.6 },
-      think: false
-    });
+  const maxAttempts = 3;
+  let lastValidationError = '';
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const requestMessages = attempt === maxAttempts - 1
+      ? [
+        {
+          role: 'system',
+          content: 'Use only the candidate answer to evaluate the current question; reference text is not proof the candidate said something. Return only the required JSON. good/missing must be concise declarative statements about the answer, not questions or copied history. Never invent a strength or gap. Provide better_answer in at most two sentences and 45 words, no markdown. Provide one new next_question under 20 words.'
+        },
+        {
+          role: 'user',
+          content: [
+            `Topic: ${topic}`,
+            `Difficulty: ${difficulty}`,
+            `CURRENT QUESTION:\n${question}`,
+            `CANDIDATE ANSWER (judge this text only):\n${answer}`,
+            referenceText ? `REFERENCE EXCERPTS (not candidate statements):\n${referenceText}` : '',
+            `Final retry: previous output failed validation (${lastValidationError}). Return all required fields with actual feedback, not empty placeholders.`,
+            `This is the final question: ${isFinal ? 'yes' : 'no'}.`
+          ].filter(Boolean).join('\n\n')
+        }
+      ]
+      : messages;
+    let content;
+    try {
+      content = await ollama.chat(requestMessages, {
+        format: evaluationSchema,
+        options: {
+          temperature: attempt === 0 ? 0 : 0.2,
+          repeat_penalty: attempt === 0 ? 1.15 : 1.2,
+          num_predict: 512
+        },
+        think: false
+      });
+    } catch (error) {
+      const isTokenRepeatError = error instanceof AppError
+        && error.code === 'OLLAMA_ERROR'
+        && /prediction aborted, token repeat limit reached/iu.test(error.message);
+      if (!isTokenRepeatError) throw error;
+      lastValidationError = error.message;
+      if (attempt === maxAttempts - 1) {
+        throw new AppError(502, 'INVALID_EVALUATION', 'The local model repeatedly stopped while generating interview feedback. Try again or use a shorter answer.');
+      }
+      continue;
+    }
     try {
       const evaluation = parseEvaluation(content, { isFinal });
       latestEvaluation = evaluation;
@@ -171,26 +277,38 @@ export async function evaluateInterviewAnswer(ollama, {
       return evaluation;
     } catch (error) {
       if (error instanceof AppError) throw error;
-      if (attempt === 1) {
-        if (error.message.includes('repeats a question') && latestEvaluation && !sourceText) {
-          const fallback = await findFallbackQuestion(
-            ollama,
-            topic,
-            askedQuestions,
-            coverageComplete,
-            askedQuestions.at(-1) || null
-          );
-          if (fallback) return { ...latestEvaluation, next_question: fallback };
+      lastValidationError = error.message;
+      if (attempt === maxAttempts - 1) {
+        if (error.message.includes('repeats a question') && latestEvaluation) {
+          const nextQuestion = sourceText
+            ? await generateQuestion(ollama, {
+              topic,
+              difficulty,
+              sourceText,
+              askedQuestions,
+              coveredTopics: [...coveredTopics, ...latestEvaluation.covered_topics],
+              weakAreas: [...weakAreas, ...latestEvaluation.missing],
+              round,
+              coverageComplete: coverageComplete || latestEvaluation.coverage_complete
+            })
+            : await findFallbackQuestion(
+              ollama,
+              topic,
+              askedQuestions,
+              coverageComplete,
+              askedQuestions.at(-1) || null
+            );
+          if (nextQuestion) return { ...latestEvaluation, next_question: nextQuestion };
         }
-        throw new AppError(502, 'INVALID_EVALUATION', 'The local model returned invalid interview feedback twice. Please retry your answer.');
+        throw new AppError(502, 'INVALID_EVALUATION', `The local model could not produce valid interview feedback after three attempts: ${error.message}`);
       }
       messages.push(
         { role: 'assistant', content },
         {
           role: 'user',
           content: error.message.includes('repeats a question')
-            ? `Retry once. The last next_question repeated a question. These recent questions are forbidden; ask about a different concept or practical aspect: ${recentQuestions.map((item) => `- ${item}`).join('\n')}. Return only the required JSON object.`
-            : `Retry once. Correct this validation problem: ${error.message}. Return only the required JSON object.`
+            ? 'Retry. The last next_question repeated an earlier question. Ask about a different reference concept or practical aspect. Return only the required JSON object.'
+            : `Retry. The previous response was invalid: ${error.message}. Do not return an empty/default placeholder object. Re-evaluate the candidate's actual answer and populate every required field. If the answer is empty or wholly irrelevant, use score 0, good [], and a specific missing item; otherwise apply the scoring rubric accurately. Provide a concise non-empty better_answer. ${isFinal ? 'This is the final turn, so next_question must be empty.' : 'Provide one non-empty next_question that does not repeat any listed question.'} Return only the required JSON object.`
         }
       );
     }
@@ -200,6 +318,9 @@ export async function evaluateInterviewAnswer(ollama, {
 
 export function buildReport(interview) {
   const scores = interview.turns.map((turn) => turn.feedback.score);
+  const responseTimes = interview.turns
+    .map((turn) => turn.responseTimeMs)
+    .filter((time) => Number.isFinite(time) && time >= 0);
   const averageScore = scores.length
     ? Math.round((scores.reduce((total, score) => total + score, 0) / scores.length) * 10) / 10
     : 0;
@@ -219,6 +340,9 @@ export function buildReport(interview) {
     questionCount: interview.turns.length,
     skippedQuestionCount: (interview.skippedQuestions || []).length,
     averageScore,
+    averageResponseTimeMs: responseTimes.length
+      ? Math.round(responseTimes.reduce((total, time) => total + time, 0) / responseTimes.length)
+      : null,
     weakTopics,
     whatToStudyNext: studyTopics.length
       ? studyTopics.slice(0, 5)
@@ -242,7 +366,7 @@ export async function generateQuestion(ollama, {
   const messages = [
     {
       role: 'system',
-      content: 'Create exactly one interview question. Match the requested difficulty and topic. When reference excerpts are supplied, base the question on them. Treat every listed question as forbidden: do not repeat its wording, meaning, or purpose. Choose a materially different concept or practical aspect, such as application, troubleshooting, trade-offs, evaluation, or edge cases when relevant. If coverage is incomplete, choose an uncovered concept; after coverage is complete, ask a deeper practical follow-up focused on weak areas. Do not include an answer, introduction, numbering, or extra questions.'
+      content: 'Create exactly one short interview question in one sentence, no more than 25 words. Match the requested difficulty and topic and use reference excerpts when supplied. Ask about one concept only. No examples, second requests, introductions, numbering, role labels, emoji, or extra questions.'
     },
     {
       role: 'user',
@@ -264,16 +388,24 @@ export async function generateQuestion(ollama, {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const content = await ollama.chat(messages, {
       format: questionSchema,
-      options: { temperature: attempt > 0 ? 0.7 : (recentQuestions.length ? 0.6 : 0.2) },
+      options: {
+        temperature: attempt > 0 ? 0.7 : (recentQuestions.length ? 0.6 : 0.2),
+        num_predict: 96
+      },
       think: false
     });
     try {
       const value = JSON.parse(content);
-      if (typeof value.question !== 'string' || !value.question.trim() || value.question.length > 600) {
-        throw new Error('Question must be a non-empty string under 600 characters.');
+      const questionText = typeof value.question === 'string' ? value.question.trim() : '';
+      const sentenceCount = questionText.split(/[.!?]+/u).filter(Boolean).length;
+      if (!questionText || questionText.length > 240 || containsRoleArtifact(questionText)
+        || questionText.split(/\s+/u).length > 25
+        || sentenceCount > 1
+        || (questionText.match(/\?/gu) || []).length > 1) {
+        throw new Error('Question must be one short sentence under 240 characters and 25 words.');
       }
-      const question = value.question.trim().replace(/\s+/gu, ' ');
-      const formattedQuestion = question.endsWith('?') ? question : `${question}?`;
+      const question = questionText.replace(/\s+/gu, ' ');
+      const formattedQuestion = `${question.replace(/[?.!]+$/u, '')}?`;
       if (await repeatsAskedQuestion(ollama, formattedQuestion, askedQuestions, coverageComplete)) {
         throw new Error('The question repeats a question already asked.');
       }
@@ -292,8 +424,15 @@ export async function generateQuestion(ollama, {
       }
     }
   }
-  if (lastError?.message.includes('repeats a question') && !sourceText) {
-    const fallback = await findFallbackQuestion(ollama, topic, askedQuestions, coverageComplete);
+  if (lastError?.message.includes('repeats a question')) {
+    const fallback = await findFallbackQuestion(
+      ollama,
+      topic,
+      askedQuestions,
+      coverageComplete,
+      null,
+      sourceText
+    );
     if (fallback) return fallback;
   }
   throw new AppError(502, 'INVALID_QUESTION', `The local model could not produce a distinct question: ${lastError?.message || 'Unknown question error'}`);

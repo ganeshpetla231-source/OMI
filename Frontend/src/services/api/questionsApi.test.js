@@ -54,6 +54,8 @@ describe('questionsApi', () => {
       search: 'binary',
       page: 2,
       limit: 10,
+      includeInactive: true,
+      isActive: false,
     })).resolves.toMatchObject({
       items: [{ id: 'remote-1' }],
       pagination: { page: 2, total: 11 },
@@ -81,6 +83,20 @@ describe('questionsApi', () => {
     });
     await expect(questionsApi.list({ category: 'coding', page: 1, limit: 10 })).resolves.toMatchObject({
       items: [{ id: 'cached-1' }],
+      offline: true,
+      apiError: { message: 'offline' },
+    });
+  });
+
+  it('uses seeded categories and job roles when the server taxonomy is empty', async () => {
+    apiClient.get.mockResolvedValue({ data: { items: [] } });
+
+    await expect(questionsApi.getCategories()).resolves.toMatchObject({
+      items: ['coding'],
+      offline: true,
+    });
+    await expect(questionsApi.getRoles({ category: 'coding' })).resolves.toMatchObject({
+      items: ['Backend Developer'],
       offline: true,
     });
   });

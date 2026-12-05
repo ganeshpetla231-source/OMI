@@ -22,21 +22,40 @@ import {
 } from '../offline/localInterviewStore';
 import { GUEST_MODE_KEY } from '../../utils/authStorage';
 import { cancelQueuedInterview, enqueueSyncOperation } from '../offline/syncQueue';
+import {
+  interviewCompletionInput,
+  interviewCreateInput,
+  interviewPauseInput,
+  interviewUpdateInput,
+} from './requestPayloads';
+import { normalizePagination } from './pagination';
 
 const realInterviewsApi = {
   async create(payload) {
     const response = await apiClient.post('/interviews', {
+<<<<<<< HEAD
       ...payload,
+=======
+      ...interviewCreateInput(payload),
+>>>>>>> origin/feature/balakrishna
       clientId: payload.clientId || globalThis.crypto?.randomUUID?.(),
     });
     return response.data?.interview || response.data;
   },
   async list(filters = {}) {
-    const response = await apiClient.get('/interviews', { params: filters });
+    const params = Object.fromEntries(['page', 'limit', 'status', 'category', 'language']
+      .filter((field) => filters[field] !== undefined && filters[field] !== '')
+      .map((field) => [field, filters[field]]));
+    const response = await apiClient.get('/interviews', { params });
     const payload = response.data;
+    const items = Array.isArray(payload) ? payload : payload?.items || payload?.interviews || [];
     return {
-      items: Array.isArray(payload) ? payload : payload?.items || payload?.interviews || [],
-      pagination: response.pagination || payload?.pagination,
+      items,
+      pagination: normalizePagination(response.pagination || payload?.pagination, {
+        page: Number(filters.page) || 1,
+        limit: Number(filters.limit) || items.length,
+        total: items.length,
+      }),
     };
   },
   async get(id) {
@@ -44,23 +63,26 @@ const realInterviewsApi = {
     return response.data?.interview || response.data;
   },
   async update(id, payload) {
-    const response = await apiClient.put(`/interviews/${encodeURIComponent(id)}`, payload);
+    const response = await apiClient.put(`/interviews/${encodeURIComponent(id)}`, interviewUpdateInput(payload));
     return response.data?.interview || response.data;
   },
   async remove(id) {
     const response = await apiClient.delete(`/interviews/${encodeURIComponent(id)}`);
     return response.data?.interview || response.data;
   },
-  async start(id, payload = {}) {
-    const response = await apiClient.post(`/interviews/${encodeURIComponent(id)}/start`, payload);
+  async start(id) {
+    const response = await apiClient.post(`/interviews/${encodeURIComponent(id)}/start`);
     return response.data?.interview || response.data;
   },
   async pause(id, payload = {}) {
-    const response = await apiClient.post(`/interviews/${encodeURIComponent(id)}/pause`, payload);
+    const response = await apiClient.post(`/interviews/${encodeURIComponent(id)}/pause`, interviewPauseInput(payload));
     return response.data?.interview || response.data;
   },
   async complete(id, payload = {}) {
-    const response = await apiClient.post(`/interviews/${encodeURIComponent(id)}/complete`, payload);
+    const response = await apiClient.post(
+      `/interviews/${encodeURIComponent(id)}/complete`,
+      interviewCompletionInput(payload),
+    );
     return response.data?.interview || response.data;
   },
   async nextQuestion(id, payload) {

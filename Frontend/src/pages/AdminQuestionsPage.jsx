@@ -215,7 +215,7 @@ export default function AdminQuestionsPage() {
     let currentPage = 1;
     let totalPages = 1;
     while (currentPage <= totalPages && currentPage <= 1000) {
-      const response = await questionsApi.list({ ...listFilters, page: currentPage, limit: 500, includeInactive: true });
+      const response = await questionsApi.list({ ...listFilters, page: currentPage, limit: 100, includeInactive: true });
       allItems.push(...(response.items || []));
       totalPages = Math.max(1, Number(response.pagination?.pages) || 1);
       currentPage += 1;

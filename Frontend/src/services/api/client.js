@@ -19,7 +19,7 @@ export function normalizeApiError(error) {
   const body = error.response?.data;
   const networkError = !error.response;
   const message = networkError
-    ? 'Unable to reach the server. Check your connection and try again.'
+    ? `Unable to reach the API at ${apiClient.defaults.baseURL}. Check the backend connection, CORS allowlist, and VITE_API_URL.`
     : body?.message || 'Something went wrong. Please try again.';
   const normalized = new Error(message);
   normalized.status = status;

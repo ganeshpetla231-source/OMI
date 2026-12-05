@@ -10,7 +10,7 @@ const loaders = {
 function initialState() {
   return Object.fromEntries(Object.keys(loaders).map((key) => [
     key,
-    { items: [], loading: true, error: null, offline: false },
+    { items: [], loading: true, error: null, apiError: null, offline: false },
   ]));
 }
 
@@ -23,14 +23,21 @@ export function useQuestionOptions(category = '', jobRole = '') {
     const requestId = ++requestIds.current[key];
     setResources((current) => ({
       ...current,
-      [key]: { ...current[key], loading: true, error: null },
+      [key]: { ...current[key], loading: true, error: null, apiError: null },
     }));
     try {
       const result = await loaders[key](...args);
       if (active.current && requestIds.current[key] === requestId) {
         setResources((current) => ({
           ...current,
-          [key]: { items: result.items, loading: false, error: null, offline: result.offline, query: args },
+          [key]: {
+            items: result.items,
+            loading: false,
+            error: null,
+            apiError: result.apiError || null,
+            offline: result.offline,
+            query: args,
+          },
         }));
       }
     } catch (error) {

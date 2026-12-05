@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TOKEN_KEY } from '../../utils/authStorage';
 import { dashboardApi } from './dashboardApi';
+import { apiClient } from './client';
 import { clearStore } from '../offline/db';
 import { saveInterviewSnapshot } from '../offline/localInterviewStore';
+
+vi.mock('./client', () => ({
+  apiClient: { get: vi.fn() },
+}));
 
 describe('dashboardApi source selection', () => {
   afterEach(() => {
@@ -50,5 +55,29 @@ describe('dashboardApi source selection', () => {
       practiceHours: 0.5,
       bestScore: 90,
     });
+  });
+
+  it('adapts dashboard responses to the backend contract', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+    localStorage.setItem(TOKEN_KEY, 'saved-token');
+    apiClient.get.mockImplementation(async (path) => {
+      if (path === '/dashboard/stats') {
+        return { data: { completedInterviews: 4, averageScore: 72, answeredQuestions: 20, reportsGenerated: 4 } };
+      }
+      if (path === '/dashboard/activity') {
+        return { data: [{ id: 'activity-1', title: 'Communication Interview', score: 85 }] };
+      }
+      return { data: [] };
+    });
+
+    await expect(dashboardApi.getStats()).resolves.toMatchObject({
+      totalInterviews: 4,
+      averageScore: 72,
+      practiceHours: null,
+      bestScore: null,
+    });
+    await expect(dashboardApi.getActivity()).resolves.toEqual([
+      { id: 'activity-1', title: 'Communication Interview', score: 85, totalScore: 85 },
+    ]);
   });
 });

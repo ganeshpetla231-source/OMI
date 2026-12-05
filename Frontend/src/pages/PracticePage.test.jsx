@@ -81,18 +81,33 @@ describe('PracticePage', () => {
     expect(screen.getByText('Daily challenge streak: 2 days')).toBeInTheDocument();
   });
 
-  it('starts a one-question STAR interview and saves its drill metadata locally', async () => {
+  it('explains API failures while keeping saved communication drills available', async () => {
+    questionsApi.list.mockResolvedValue({
+      items: questions,
+      pagination: { page: 1, limit: 100, total: questions.length, pages: 1 },
+      offline: true,
+      apiError: new Error('Backend laptop is unreachable.'),
+    });
+
+    renderPage();
+
+    expect(await screen.findByText(/The API could not be reached/)).toHaveTextContent(
+      'The API could not be reached; showing saved data instead: Backend laptop is unreachable.',
+    );
+    expect(screen.getByRole('heading', { name: 'STAR method' })).toBeInTheDocument();
+  });
+
+  it('starts a contract-compliant five-question STAR interview and saves its drill metadata locally', async () => {
     renderPage();
     await screen.findByRole('heading', { name: 'STAR method' });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Start one-question drill' })[1]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Start 5-question practice' })[1]);
 
     await waitFor(() => {
       expect(interviewsApi.create).toHaveBeenCalledWith(expect.objectContaining({
         category: 'communication',
-        questionCount: 1,
-        mode: 'text',
+        questionCount: 5,
         skills: ['STAR method'],
-        preferredQuestionId: 'star-1',
+        mode: 'text',
       }));
       expect(saveInterviewSnapshot).toHaveBeenCalledWith(expect.objectContaining({
         interview: expect.objectContaining({ practiceDrill: 'star' }),
@@ -106,7 +121,12 @@ describe('PracticePage', () => {
     await screen.findByRole('heading', { name: 'Speaking pace' });
 
     expect(screen.getByRole('button', { name: 'Voice' })).toBeDisabled();
+<<<<<<< HEAD
     expect(screen.getAllByText('This browser cannot record audio for local transcription. Use Text mode.').length).toBeGreaterThan(0);
     expect(screen.getAllByRole('button', { name: 'Start one-question drill' })[3]).toBeDisabled();
+=======
+    expect(screen.getAllByText('Speech recognition is not supported in this browser. Use Text mode.').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Start 5-question practice' })[3]).toBeDisabled();
+>>>>>>> origin/feature/balakrishna
   });
 });

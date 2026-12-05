@@ -4,6 +4,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+<<<<<<< HEAD
 const diagnosticsDirectory = path.join(root, "omi-diagnostics");
 const logRunId = new Date().toISOString().replace(/[:.]/gu, "-");
 const children = new Map();
@@ -59,6 +60,26 @@ const services = [
     }),
     failure: "The frontend API proxy must reach the healthy OMI backend on port 5000.",
   },
+=======
+const processes = [
+  spawn(npm, ["run", "dev"], {
+    cwd: backend,
+    stdio: "inherit",
+    shell: process.platform === "win32",
+    env: {
+      ...process.env,
+      JWT_SECRET: process.env.JWT_SECRET || "development-only-secret-change-before-production",
+      MONGODB_URI: process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/omi",
+      CLIENT_URL: process.env.CLIENT_URL || "http://localhost:5173",
+      CLIENT_URLS: process.env.CLIENT_URLS || "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174",
+    },
+  }),
+  spawn(npm, ["--prefix", "Frontend", "run", "dev"], {
+    cwd: root,
+    stdio: "inherit",
+    shell: process.platform === "win32",
+  }),
+>>>>>>> origin/feature/balakrishna
 ];
 
 function delay(milliseconds) {

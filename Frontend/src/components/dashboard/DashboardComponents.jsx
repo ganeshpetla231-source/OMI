@@ -65,7 +65,8 @@ export function StatCard({ statKey, stat, loading, error, onRetry }) {
   }
 
   const Icon = definition.icon;
-  const value = Number(stat.data ?? 0);
+  const unavailable = stat.data === null || stat.data === undefined;
+  const value = Number(stat.data);
   return (
     <Card className="min-w-0">
       <div className="flex items-start justify-between gap-3">
@@ -75,7 +76,7 @@ export function StatCard({ statKey, stat, loading, error, onRetry }) {
         </span>
       </div>
       <p className="mt-3 text-3xl font-bold tabular-nums text-slate-950 dark:text-white">
-        {Number.isFinite(value) ? new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(value) : '0'}
+        {unavailable ? '—' : Number.isFinite(value) ? new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(value) : '0'}
         {definition.suffix}
       </p>
       {stat.trend && <p className="mt-1 text-xs text-success">{t('dashboard.trend', { trend: stat.trend })}</p>}
@@ -148,7 +149,9 @@ export function RecentActivityList({ resource, onRetry }) {
                     : t('dashboard.recently')}
                 </p>
               </div>
-              {activity.totalScore != null && <span className="shrink-0 text-sm font-semibold text-primary">{activity.totalScore}%</span>}
+              {(activity.totalScore ?? activity.score) != null && (
+                <span className="shrink-0 text-sm font-semibold text-primary">{activity.totalScore ?? activity.score}%</span>
+              )}
             </li>
           ))}
         </ul>
@@ -172,8 +175,12 @@ export function SkillsOverview({ resource, onRetry }) {
     <Card>
       <h2 className="text-lg font-semibold text-slate-950 dark:text-white">{t('dashboard.skillsTitle')}</h2>
       <div className="mt-5 space-y-4">
-        <ProgressBar value={skills.technical} label={t('dashboard.technical')} />
-        <ProgressBar value={skills.communication} label={t('dashboard.communication')} />
+        {skills.technical == null
+          ? <p className="text-sm text-muted dark:text-muted-dark">{t('dashboard.technical')}: —</p>
+          : <ProgressBar value={skills.technical} label={t('dashboard.technical')} />}
+        {skills.communication == null
+          ? <p className="text-sm text-muted dark:text-muted-dark">{t('dashboard.communication')}: —</p>
+          : <ProgressBar value={skills.communication} label={t('dashboard.communication')} />}
       </div>
       <TopicList title={t('dashboard.strongTopics')} topics={strongTopics} variant="strong" />
       <TopicList title={t('dashboard.growthTopics')} topics={weakTopics} variant="weak" />
@@ -183,7 +190,9 @@ export function SkillsOverview({ resource, onRetry }) {
 
 function TopicList({ title, topics, variant }) {
   const { t } = useTranslation();
-  const normalizedTopics = Array.isArray(topics) ? topics.map((topic) => typeof topic === 'string' ? topic : topic.name).filter(Boolean) : [];
+  const normalizedTopics = Array.isArray(topics)
+    ? topics.map((topic) => typeof topic === 'string' ? topic : topic.name || topic.skill).filter(Boolean)
+    : [];
   return (
     <div className="mt-5">
       <h3 className="text-sm font-medium">{title}</h3>
@@ -221,7 +230,9 @@ export function RecommendationCard({ resource, onRetry, onPractice }) {
             <li key={recommendation.id || index} className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800">
               <h3 className="font-semibold">{recommendation.title || recommendation.skill || t('dashboard.practiceSuggestion')}</h3>
               <p className="mt-1 text-sm text-muted dark:text-muted-dark">
-                {recommendation.reason ? t(recommendation.reason) : t('dashboard.recommendationReason')}
+                {recommendation.reason
+                  ? t(recommendation.reason)
+                  : recommendation.recommendation || t('dashboard.recommendationReason')}
               </p>
               <Button className="mt-3" size="sm" onClick={() => onPractice(recommendation)}>
                 {t('dashboard.practiceNow')}

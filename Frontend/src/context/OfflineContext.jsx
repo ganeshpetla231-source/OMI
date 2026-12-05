@@ -16,7 +16,8 @@ const OfflineContext = createContext(null);
 
 export function OfflineProvider({ children }) {
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
-  const [isServerReachable, setIsServerReachable] = useState(() => navigator.onLine);
+  const [isServerReachable, setIsServerReachable] = useState(false);
+  const [serverError, setServerError] = useState(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [failedCount, setFailedCount] = useState(0);
   const [lastSyncAt, setLastSyncAt] = useState(null);
@@ -38,13 +39,25 @@ export function OfflineProvider({ children }) {
   }, []);
 
   const checkServer = useCallback(async () => {
+<<<<<<< HEAD
     setIsOnline(navigator.onLine);
+=======
+    if (!navigator.onLine) {
+      setIsOnline(false);
+      setIsServerReachable(false);
+      setServerError(null);
+      return false;
+    }
+    setIsOnline(true);
+>>>>>>> origin/feature/balakrishna
     try {
       await apiClient.get('/health', { timeout: 5000 });
       setIsServerReachable(true);
+      setServerError(null);
       return true;
-    } catch {
+    } catch (error) {
       setIsServerReachable(false);
+      setServerError(error.message);
       return false;
     }
   }, []);
@@ -109,11 +122,18 @@ export function OfflineProvider({ children }) {
 
     const handleOnline = () => {
       setIsOnline(true);
+      setIsServerReachable(false);
+      setServerError(null);
       void startup();
     };
     const handleOffline = () => {
       setIsOnline(false);
+<<<<<<< HEAD
       void checkServer();
+=======
+      setIsServerReachable(false);
+      setServerError(null);
+>>>>>>> origin/feature/balakrishna
     };
     const handleQueueChanged = () => { void refreshQueue(); };
     const handleStorageWarning = (event) => setStorageWarning(event.detail?.message || t('offline.storageWarning'));
@@ -150,13 +170,14 @@ export function OfflineProvider({ children }) {
   const value = useMemo(() => ({
     isOnline,
     isServerReachable,
+    serverError,
     pendingCount,
     failedCount,
     lastSyncAt,
     syncing,
     storageWarning,
     syncNow,
-  }), [failedCount, isOnline, isServerReachable, lastSyncAt, pendingCount, storageWarning, syncing, syncNow]);
+  }), [failedCount, isOnline, isServerReachable, lastSyncAt, pendingCount, serverError, storageWarning, syncing, syncNow]);
 
   return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>;
 }

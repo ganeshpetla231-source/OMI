@@ -50,7 +50,14 @@ export default function QuestionBankPage() {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [result, setResult] = useState({ items: [], pagination: { page: 1, pages: 0, total: 0 }, loading: true, error: null, offline: false });
+  const [result, setResult] = useState({
+    items: [],
+    pagination: { page: 1, pages: 0, total: 0 },
+    loading: true,
+    error: null,
+    apiError: null,
+    offline: false,
+  });
   const [retryCount, setRetryCount] = useState(0);
   const [questionDetails, setQuestionDetails] = useState({ item: null, loading: false, error: null });
   const [randomQuestion, setRandomQuestion] = useState(null);
@@ -68,7 +75,7 @@ export default function QuestionBankPage() {
 
   useEffect(() => {
     const id = ++requestId.current;
-    setResult((current) => ({ ...current, loading: true, error: null }));
+    setResult((current) => ({ ...current, loading: true, error: null, apiError: null }));
     questionsApi.list({ ...filters, search: debouncedSearch, page, limit: PAGE_SIZE })
       .then((response) => {
         if (requestId.current !== id) return;
@@ -95,6 +102,10 @@ export default function QuestionBankPage() {
     language: [{ value: '', label: t('questionBank.allLanguages') }, ...languages.map((value) => ({ value, label: t(`questionBank.languages.${value}`) }))],
   };
   const offline = result.offline || options.categories.offline || options.roles.offline || options.skills.offline;
+  const apiError = result.apiError
+    || options.categories.apiError
+    || options.roles.apiError
+    || options.skills.apiError;
 
   const updateFilter = (key, value) => {
     setFilters((current) => ({
@@ -119,7 +130,9 @@ export default function QuestionBankPage() {
       }
       setRandomQuestion(response.items[0]);
       setPracticeAnswer('');
-      if (response.offline) setResult((current) => ({ ...current, offline: true }));
+      if (response.offline || response.apiError) {
+        setResult((current) => ({ ...current, offline: Boolean(response.offline), apiError: response.apiError || null }));
+      }
     } catch (error) {
       setPracticeError(error);
     } finally {
@@ -134,7 +147,9 @@ export default function QuestionBankPage() {
       const response = await questionsApi.getById(question.id);
       if (detailRequestId.current !== id) return;
       setQuestionDetails({ item: response.item, loading: false, error: null });
-      if (response.offline) setResult((current) => ({ ...current, offline: true }));
+      if (response.offline || response.apiError) {
+        setResult((current) => ({ ...current, offline: Boolean(response.offline), apiError: response.apiError || null }));
+      }
     } catch (error) {
       if (detailRequestId.current !== id) return;
       setQuestionDetails({ item: question, loading: false, error });
@@ -208,6 +223,11 @@ export default function QuestionBankPage() {
             if (options.skills.error) void options.retry('skills');
           }}>{t('common.retry')}</Button>
         </div>
+      )}
+      {apiError && (
+        <p role="status" className="mt-4 rounded-xl border border-warning/40 bg-warning-light p-4 text-sm">
+          {t('questionBank.apiUnavailable')} {apiError.message}
+        </p>
       )}
 
       {practiceError && <ErrorState title={t('questionBank.randomErrorTitle')} message={practiceError.message} retryLabel={t('common.retry')} onRetry={loadRandomQuestion} />}

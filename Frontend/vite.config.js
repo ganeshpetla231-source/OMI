@@ -73,12 +73,8 @@ export default defineConfig({
           },
           {
             urlPattern: /\/api\/questions(?:\/.*)?$/,
-            handler: 'StaleWhileRevalidate',
+            handler: 'NetworkOnly',
             method: 'GET',
-            options: {
-              cacheName: 'omi-questions-v1',
-              expiration: { maxEntries: 100, maxAgeSeconds: 7 * 24 * 60 * 60 },
-            },
           },
           {
             urlPattern: /\/api\/(?:health|reports)(?:\/.*)?$/,

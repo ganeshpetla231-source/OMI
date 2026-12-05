@@ -10,6 +10,7 @@ import { useTranslation } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { interviewsApi } from '../services/api/interviewsApi';
 import { questionsApi } from '../services/api/questionsApi';
+import { listLocalQuestions } from '../services/offline/localQuestions';
 import { getDailyPracticeStreak } from '../services/offline/dailyPractice';
 import { saveInterviewSnapshot } from '../services/offline/localInterviewStore';
 import { getSpeechCapabilities } from '../utils/speechCapabilities';
@@ -26,6 +27,7 @@ const DRILLS = [
 
 async function loadCommunicationQuestions() {
   const items = [];
+  let apiError = null;
   let page = 1;
   let pages = 1;
   while (page <= pages && page <= 50) {
@@ -36,10 +38,21 @@ async function loadCommunicationQuestions() {
       limit: 100,
     });
     items.push(...(result.items || []));
-    pages = Math.max(1, Number(result.pagination?.pages) || 1);
+    apiError = apiError || result.apiError || null;
+    pages = Math.max(1, Number(result.pagination?.pages ?? result.pagination?.totalPages) || 1);
     page += 1;
   }
-  return items.filter((question) => question.isActive !== false);
+  const saved = await listLocalQuestions({
+    category: Category.COMMUNICATION,
+    language: Language.ENGLISH,
+    page: 1,
+    limit: 1000,
+  });
+  const merged = new Map([...saved.items, ...items].map((question) => [question.id, question]));
+  return {
+    items: [...merged.values()].filter((question) => question.isActive !== false),
+    apiError,
+  };
 }
 
 function todayQuestion(questions, date = new Date()) {
@@ -67,6 +80,7 @@ export default function PracticePage() {
   const [streak, setStreak] = useState({ streakCount: 0, lastCompletedDate: null });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [apiError, setApiError] = useState(null);
   const [startError, setStartError] = useState(null);
   const [storageError, setStorageError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
@@ -88,13 +102,15 @@ export default function PracticePage() {
     setLoading(true);
     setError(null);
     try {
-      const [availableQuestions, savedStreak] = await Promise.all([
+      const [questionResult, savedStreak] = await Promise.all([
         loadCommunicationQuestions(),
         getDailyPracticeStreak(),
       ]);
-      setQuestions(availableQuestions);
+      setQuestions(questionResult.items);
+      setApiError(questionResult.apiError);
       setStreak(savedStreak);
     } catch (loadError) {
+      setApiError(null);
       setError(loadError);
     } finally {
       setLoading(false);
@@ -136,17 +152,13 @@ export default function PracticePage() {
     try {
       const interview = await interviewsApi.create({
         category: Category.COMMUNICATION,
-        jobRole: question.jobRole || '',
         difficulty: question.difficulty || Difficulty.BEGINNER,
+        skills: question.skill ? [question.skill] : undefined,
         mode: selectedMode,
         style: 'friendly',
         language: Language.ENGLISH,
         duration: 5,
-        questionCount: 1,
-        practiceType: 'practice',
-        source: 'bank',
-        skills: question.skill ? [question.skill] : [],
-        preferredQuestionId: question.id,
+        questionCount: 5,
       });
       if (!interview?.id) throw new Error(t('practice.createError'));
       const practiceInterview = { ...interview, practiceDrill: drill.id };
@@ -194,6 +206,7 @@ export default function PracticePage() {
 
       {storageError && <p role="status" className="mb-4 rounded-lg border border-warning/40 bg-warning-light p-3 text-sm">{t('practice.storageNotice')} {storageError.message}</p>}
       {error && <div role="alert" className="mb-4"><ErrorState title={t('practice.loadError')} message={error.message} retryLabel={t('common.retry')} onRetry={() => setRetryCount((count) => count + 1)} /></div>}
+      {apiError && <p role="status" className="mb-4 rounded-lg border border-warning/40 bg-warning-light p-3 text-sm">{t('practice.apiUnavailable')} {apiError.message}</p>}
       {startError && (
         <div role="alert" className="mb-4 rounded-lg border border-danger/30 bg-danger-light p-3 text-sm text-danger">
           <p>{startError.message}</p>

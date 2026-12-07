@@ -1,10 +1,10 @@
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const { ensureMongoDBService } = require("./mongodb-service");
 
 const root = path.resolve(__dirname, "..");
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-<<<<<<< HEAD
 const diagnosticsDirectory = path.join(root, "omi-diagnostics");
 const logRunId = new Date().toISOString().replace(/[:.]/gu, "-");
 const children = new Map();
@@ -41,13 +41,14 @@ const services = [
     url: "http://127.0.0.1:4174/api/health",
     ready: ({ data }) => data?.ollama === "online"
       && data?.chatModel?.available === true
-      && data?.embeddingModel?.available === true,
+      && data?.embeddingModel?.available === true
+      && data?.interviewer?.available === true,
     start: () => spawn(npm, ["start"], {
       cwd: path.join(root, "project"),
       stdio: ["inherit", "pipe", "pipe"],
       shell: process.platform === "win32",
     }),
-    failure: "Start Ollama locally and ensure the configured chat and embedding models are installed.",
+    failure: "Start Ollama locally and ensure the configured chat and embedding models are installed. If port 4174 is running an older OMI service, stop that terminal and rerun npm run dev.",
   },
   {
     name: "OMI frontend and API proxy",
@@ -60,56 +61,10 @@ const services = [
     }),
     failure: "The frontend API proxy must reach the healthy OMI backend on port 5000.",
   },
-=======
-const processes = [
-  spawn(npm, ["run", "dev"], {
-    cwd: backend,
-    stdio: "inherit",
-    shell: process.platform === "win32",
-    env: {
-      ...process.env,
-      JWT_SECRET: process.env.JWT_SECRET || "development-only-secret-change-before-production",
-      MONGODB_URI: process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/omi",
-      CLIENT_URL: process.env.CLIENT_URL || "http://localhost:5173",
-      CLIENT_URLS: process.env.CLIENT_URLS || "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174",
-    },
-  }),
-  spawn(npm, ["--prefix", "Frontend", "run", "dev"], {
-    cwd: root,
-    stdio: "inherit",
-    shell: process.platform === "win32",
-  }),
->>>>>>> origin/feature/balakrishna
 ];
 
 function delay(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
-function ensureMongoDBService() {
-  if (process.platform !== "win32") return;
-  const query = spawnSync("sc.exe", ["query", "MongoDB"], { encoding: "utf8", windowsHide: true });
-  if (query.error) throw new Error(`Could not check the MongoDB Windows service: ${query.error.message}`);
-  const queryOutput = `${query.stdout || ""}\n${query.stderr || ""}`;
-  if (query.status !== 0) {
-    throw new Error("The MongoDB Windows service was not found. Install/configure local MongoDB before starting OMI.");
-  }
-  if (/STATE\s*:\s*4\s+RUNNING/iu.test(queryOutput)) {
-    console.log("[ready] Local MongoDB Windows service is running");
-    return;
-  }
-
-  console.log("[start] Local MongoDB Windows service");
-  const started = spawnSync("sc.exe", ["start", "MongoDB"], { encoding: "utf8", windowsHide: true });
-  const startOutput = `${started.stdout || ""}\n${started.stderr || ""}`;
-  if (started.error || (started.status !== 0 && !/already (?:been )?(?:started|running)/iu.test(startOutput))) {
-    const detail = started.error?.message || startOutput.trim();
-    const permissionHelp = /access is denied|error 5/iu.test(detail)
-      ? " Open Windows Services as an administrator and start MongoDB."
-      : "";
-    throw new Error(`Could not start the MongoDB Windows service.${permissionHelp} ${detail}`.trim());
-  }
-  console.log("[ready] Local MongoDB Windows service started");
 }
 
 async function probe(url) {
@@ -228,6 +183,49 @@ async function ensureOllama() {
   console.log("[ready] Local Ollama health check passed");
 }
 
+function openApplication() {
+  if (process.platform !== "win32") return;
+  const url = "http://localhost:5173";
+  const chromeCandidates = [
+    process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, "Google", "Chrome", "Application", "chrome.exe"),
+    process.env["PROGRAMFILES(X86)"] && path.join(process.env["PROGRAMFILES(X86)"], "Google", "Chrome", "Application", "chrome.exe"),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Google", "Chrome", "Application", "chrome.exe"),
+  ].filter(Boolean);
+  const chrome = chromeCandidates.find((candidate) => fs.existsSync(candidate));
+  let browserArgs = ["/c", "start", "", url];
+  if (chrome) {
+    const localDataDirectory = process.env.LOCALAPPDATA || process.env.USERPROFILE;
+    if (!localDataDirectory) {
+      console.error(`Could not locate a writable user directory for Chrome's OMI profile. Open ${url} manually.`);
+      return;
+    }
+    const profileDirectory = path.join(localDataDirectory, "OMI", "ChromeProfile");
+    try {
+      fs.mkdirSync(profileDirectory, { recursive: true });
+    } catch (error) {
+      console.error(`Could not create OMI's dedicated Chrome profile: ${error.message}. Open ${url} manually.`);
+      return;
+    }
+    browserArgs = [
+      `--user-data-dir=${profileDirectory}`,
+      "--autoplay-policy=no-user-gesture-required",
+      "--no-first-run",
+      "--no-default-browser-check",
+      url,
+    ];
+  }
+  const browser = spawn(chrome || "cmd.exe", browserArgs, {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  browser.once("error", (error) => {
+    console.error(`Could not open OMI in ${chrome ? "Google Chrome" : "the default browser"}: ${error.message}. Open ${url} manually.`);
+  });
+  browser.unref();
+  console.log(`[open] Opening OMI in ${chrome ? "Google Chrome with its dedicated autoplay profile" : "your default browser"}: ${url}`);
+}
+
 function shutdown(signal, exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
@@ -252,6 +250,7 @@ async function main() {
   for (const service of services) await ensureService(service);
   console.log("\nOMI is ready: http://localhost:5173");
   console.log("Offline PDF Coach: http://localhost:5173/interview/offline-coach");
+  openApplication();
   keepAlive = setInterval(() => {}, 60000);
 }
 

@@ -11,6 +11,8 @@ import { OfflineBanner } from '../components/layout/OfflineBanner';
 import { GuestBanner } from '../components/layout/GuestBanner';
 import { ChangePasswordModal } from '../components/auth/ChangePasswordModal';
 import { UserRole } from '../config/constants';
+import { AIInterviewerProvider } from '../context/AIInterviewerContext';
+import { AIInterviewer } from '../components/interviewer/AIInterviewer';
 
 export function AppLayout({ children }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -82,10 +84,11 @@ export function AppLayout({ children }) {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <div data-print-hide><OfflineBanner /></div>
-      <div data-print-hide><GuestBanner /></div>
-      <header data-print-hide className="sticky top-0 z-30 flex min-h-16 items-center justify-between border-b border-slate-200 bg-white px-4 dark:border-slate-800 dark:bg-slate-950 lg:pl-72">
+    <AIInterviewerProvider>
+      <div className="app-layout min-h-screen bg-transparent text-slate-900 dark:text-slate-100">
+        <div data-print-hide><OfflineBanner /></div>
+        <div data-print-hide><GuestBanner /></div>
+        <header data-print-hide className="glass-navigation sticky top-0 z-30 flex min-h-16 items-center justify-between border-b px-4 lg:pl-72">
         <div className="flex items-center gap-2">
           <Button ref={menuButtonRef} variant="ghost" size="icon" className="lg:hidden" aria-label={t('layout.menu')} aria-expanded={drawerOpen} aria-controls="mobile-navigation" onClick={() => setDrawerOpen(true)}>
             <Menu aria-hidden="true" className="h-5 w-5" />
@@ -103,7 +106,7 @@ export function AppLayout({ children }) {
               <span className="max-w-32 truncate">{user?.name || t('layout.menu')}</span>
             </Button>
             {userMenuOpen && (
-              <div className="absolute right-0 top-full z-40 mt-2 min-w-40 rounded-xl border border-slate-200 bg-white p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+              <div className="glass-panel absolute right-0 top-full z-40 mt-2 min-w-40 rounded-xl border p-2 shadow-lg">
                 <Link to={ROUTES.PROFILE} onClick={() => setUserMenuOpen(false)} className="flex min-h-touch items-center rounded-lg px-3 text-sm hover:bg-slate-100 dark:hover:bg-slate-800">{t('nav.profile')}</Link>
                 <Link to={ROUTES.SETTINGS} onClick={() => setUserMenuOpen(false)} className="flex min-h-touch items-center rounded-lg px-3 text-sm hover:bg-slate-100 dark:hover:bg-slate-800">{t('layout.settings')}</Link>
                 <Button variant="ghost" className="w-full justify-start" onClick={() => { setUserMenuOpen(false); setChangePasswordOpen(true); }}>{t('layout.changePassword')}</Button>
@@ -112,28 +115,30 @@ export function AppLayout({ children }) {
             )}
           </div>
         </div>
-      </header>
-      <aside data-print-hide className="fixed inset-y-0 left-0 hidden w-64 border-r border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-950 lg:block">
-        <Link to="/" className="mb-8 inline-flex min-h-touch items-center text-xl font-bold text-primary">{t('app.name')}</Link>
-        {navigation}
-      </aside>
-      {drawerOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 lg:hidden" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setDrawerOpen(false);
-        }}>
-          <aside ref={drawerRef} id="mobile-navigation" role="dialog" aria-modal="true" aria-label={t('layout.menu')} className="h-full w-[min(20rem,85vw)] bg-white p-5 dark:bg-slate-900">
-            <div className="mb-8 flex items-center justify-between">
-              <span className="font-bold text-primary">{t('app.name')}</span>
-              <Button variant="ghost" size="icon" aria-label={t('layout.closeMenu')} onClick={() => setDrawerOpen(false)}>
-                <X aria-hidden="true" className="h-5 w-5" />
-              </Button>
-            </div>
-            {navigation}
-          </aside>
-        </div>
-      )}
-      <main className="container py-6 lg:ml-64 lg:w-[calc(100%-16rem)]">{children}</main>
-      <ChangePasswordModal open={changePasswordOpen} onClose={() => setChangePasswordOpen(false)} />
-    </div>
+        </header>
+        <aside data-print-hide className="glass-navigation fixed inset-y-0 left-0 hidden w-64 border-r p-5 lg:block">
+          <Link to="/" className="mb-8 inline-flex min-h-touch items-center text-xl font-bold text-primary">{t('app.name')}</Link>
+          {navigation}
+        </aside>
+        {drawerOpen && (
+          <div className="fixed inset-0 z-50 bg-slate-950/60 lg:hidden" onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setDrawerOpen(false);
+          }}>
+            <aside ref={drawerRef} id="mobile-navigation" role="dialog" aria-modal="true" aria-label={t('layout.menu')} className="glass-navigation h-full w-[min(20rem,85vw)] p-5">
+              <div className="mb-8 flex items-center justify-between">
+                <span className="font-bold text-primary">{t('app.name')}</span>
+                <Button variant="ghost" size="icon" aria-label={t('layout.closeMenu')} onClick={() => setDrawerOpen(false)}>
+                  <X aria-hidden="true" className="h-5 w-5" />
+                </Button>
+              </div>
+              {navigation}
+            </aside>
+          </div>
+        )}
+        <main className="container py-6 lg:ml-64 lg:w-[calc(100%-16rem)]">{children}</main>
+        <ChangePasswordModal open={changePasswordOpen} onClose={() => setChangePasswordOpen(false)} />
+        <AIInterviewer />
+      </div>
+    </AIInterviewerProvider>
   );
 }

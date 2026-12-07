@@ -10,6 +10,9 @@ import { useTranslation } from '../context/LanguageContext';
 import { AdminRoute, GuestOrAuthRoute, PublicOnlyRoute } from './ProtectedRoute';
 import { initializeQuestionCache } from '../services/offline/localQuestions';
 import { Button } from '../components/ui/Button';
+import { IntroScreen } from '../pages/IntroScreen';
+import { AIInterviewerProvider } from '../context/AIInterviewerContext';
+import { AIInterviewer } from '../components/interviewer/AIInterviewer';
 
 const HomePage = lazy(() => import('../pages/HomePage'));
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
@@ -46,16 +49,28 @@ function PageFallback() {
 
 function HomeRoute() {
   const { isAuthenticated, isGuest } = useAuth();
+  const [introComplete, setIntroComplete] = useState(false);
+  if (!introComplete) return <IntroScreen onComplete={() => setIntroComplete(true)} />;
   return isAuthenticated || isGuest
     ? <AppLayout><DashboardPage /></AppLayout>
-    : <PublicLayout><HomePage /></PublicLayout>;
+    : (
+      <AIInterviewerProvider>
+        <PublicLayout><HomePage /></PublicLayout>
+        <AIInterviewer />
+      </AIInterviewerProvider>
+    );
 }
 
 function QuestionBankRoute() {
   const { isAuthenticated, isGuest } = useAuth();
   return isAuthenticated || isGuest
     ? <AppLayout><QuestionBankPage /></AppLayout>
-    : <PublicLayout><QuestionBankPage /></PublicLayout>;
+    : (
+      <AIInterviewerProvider>
+        <PublicLayout><QuestionBankPage /></PublicLayout>
+        <AIInterviewer />
+      </AIInterviewerProvider>
+    );
 }
 
 function AuthBootstrap() {

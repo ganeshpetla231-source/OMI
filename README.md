@@ -10,7 +10,53 @@ From the repository root:
 .\start.bat
 ```
 
-This starts the MongoDB Windows service if needed, local Ollama, the OMI backend API on port `5000`, the frontend on port `5173`, and the local PDF interview coach on port `4174`. It reports a clear startup error if a required service is missing or fails. You can also run `npm run dev` from the repository root.
+This starts the MongoDB Windows service if needed, local Ollama, the OMI backend API on port `5000`, the frontend on port `5173`, and the local PDF interview coach on port `4174`, then opens OMI in Google Chrome when installed (otherwise the default browser). Chrome uses a dedicated OMI profile under `%LOCALAPPDATA%\OMI\ChromeProfile` with audio autoplay enabled, separate from your regular Chrome profile. If Windows requires administrator permission to start MongoDB, `npm run dev` requests it through the normal UAC prompt; you do not need to open PowerShell or type a separate service command. Approve the prompt to continue. You can also run `npm run dev` from the repository root.
+
+The root `npm run dev` command checks that each configured Question Bank skill has bundled questions before starting. Run `npm run check:question-bank` to repeat that check on its own.
+
+## Offline AI Interviewer
+
+The shared **AI Interviewer** button is available throughout the guest and signed-in app, including Question Bank, Notes, Resume, Offline PDF Coach, Reports, Profile, and Settings. It streams replies from local Ollama and supports Interview, Teach/Class, Friendly conversation, topic questions, and doubt-clearing. You can switch modes or ask for a different topic at any time. Interview sessions, asked questions, scores, and feedback are stored in the browser's scoped IndexedDB and are also shown in Reports.
+
+The configurable interviewer model is `INTERVIEWER_MODEL` (default `qwen3:4b`); the installed `omi-qwen3-interview-finetuned` model is recommended automatically when available, unless a browser-local Settings choice overrides it. `INTERVIEWER_FALLBACK_MODEL` defaults to `qwen2.5:3b`. OMI preloads the recommended model and indexes local question-bank embeddings at server startup (allowing up to 30 seconds for a cold model load), then tries the smaller fallback if a selected model is missing or takes longer than five seconds to produce its first token. The local `nomic-embed-text` model retrieves relevant question-bank material and selected local PDF excerpts. Microphone transcription uses the bundled Whisper runtime with the selected language and relevant programming terms as context; English speech output uses local Piper. Text chat remains available if a speech asset or microphone is unavailable.
+
+To reduce local model prompt-evaluation time, chat requests include only the four latest conversation messages (up to 300 characters each) and six recent asked questions. In topic-question mode, answering the interviewer's pending question skips unnecessary question-bank retrieval. Warm, text-only requests have been measured below 15 seconds on the development machine; cold starts, PDF/video context, long code requests, and local hardware load can still increase response time.
+
+Run the local readiness check from the repository root:
+
+```powershell
+npm run setup:offline
+```
+
+It reports Ollama availability, installed model names, dependencies, and speech assets. While internet is available, install any missing models once:
+
+```powershell
+ollama pull qwen3:4b
+ollama pull qwen2.5:3b
+ollama pull nomic-embed-text
+```
+
+Then run `npm run dev` as usual. Runtime inference and document retrieval use loopback services; they do not call paid or hosted AI APIs. To select a model, open **Settings → AI Interviewer model**. The app lists only models currently installed in local Ollama.
+
+### Add a compatible trained model
+
+Ollama accepts compatible GGUF models and, for supported base architectures, compatible GGUF adapters. Place a GGUF model in `project/`, create `project/Modelfile` such as:
+
+```text
+FROM ./omi-interviewer.gguf
+PARAMETER num_ctx 4096
+```
+
+Then run:
+
+```powershell
+Set-Location project
+ollama create omi-interviewer -f Modelfile
+```
+
+Set `INTERVIEWER_MODEL=omi-interviewer` in `project/.env`, restart OMI, and select the installed model in Settings. Adapter files must match their base model and architecture; follow the relevant Ollama Modelfile format for that adapter. The supplied `.safetensors` files are not directly loadable by Ollama as-is; they need a verified, architecture-compatible conversion to a supported format first. OMI's already-installed `omi-qwen3-interview-finetuned` model can be selected without that conversion.
+
+If offline voice assets are missing, `npm run setup:offline` prints each expected local path. Set the corresponding `WHISPER_*` or `PIPER_*` path in `project/.env` when using alternate files. Prepare/download those assets while online, then rerun the check before disconnecting.
 
 For the full route, button, API, role, and dependency audit, see [OFFLINE_CHECKLIST.md](./OFFLINE_CHECKLIST.md). After rebooting with Wi-Fi off, run `.\offline-check.ps1`; it writes `offline-report.txt`. Browser tests block all non-loopback requests with `npm run test:offline`.
 

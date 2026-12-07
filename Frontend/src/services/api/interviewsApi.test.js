@@ -81,7 +81,11 @@ describe('interviewsApi', () => {
 
     await expect(interviewsApi.nextQuestion('remote-1', { afterQuestionIndex: 0 }))
       .resolves.toMatchObject({ questions: [{}, {}] });
-    expect(apiClient.post).toHaveBeenCalledWith('/interviews/remote-1/next-question', { afterQuestionIndex: 0 });
+    expect(apiClient.post).toHaveBeenCalledWith(
+      '/interviews/remote-1/next-question',
+      { afterQuestionIndex: 0 },
+      { timeout: 200_000 },
+    );
   });
 
   it('sends an optional preferred question ID to the server', async () => {
@@ -89,23 +93,14 @@ describe('interviewsApi', () => {
 
     await interviewsApi.create({
       category: 'communication',
-<<<<<<< HEAD
       questionCount: 1,
       preferredQuestionId: '64b000000000000000000001',
-=======
-      questionCount: 5,
-      preferredQuestionId: 'seed-communication-star-01',
->>>>>>> origin/feature/balakrishna
     });
 
     expect(apiClient.post).toHaveBeenCalledWith('/interviews', expect.objectContaining({
       category: 'communication',
-<<<<<<< HEAD
       questionCount: 1,
       preferredQuestionId: '64b000000000000000000001',
-=======
-      questionCount: 5,
->>>>>>> origin/feature/balakrishna
-    }));
+    }), { timeout: 200_000 });
   });
 });

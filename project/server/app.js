@@ -13,6 +13,7 @@ import { documentProcessor as defaultDocumentProcessor } from './pdf-processing.
 import { chunkPages, retrieveTopChunks } from './rag.js';
 import { buildReport, evaluateInterviewAnswer, generateQuestion } from './interviews.js';
 import { speech as defaultSpeech } from './speech.js';
+import { createAIInterviewer } from './ai-interviewer.js';
 
 function sendEvent(response, event, data) {
   response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -47,12 +48,15 @@ export function createApp({
   interviewStorage = defaultInterviewStorage,
   documentProcessor = defaultDocumentProcessor,
   speech = defaultSpeech,
+  interviewer: interviewerOverride,
   uploadDirectory = path.join(config.dataDir, 'uploads'),
   speechUploadDirectory = path.join(config.dataDir, 'speech-uploads'),
   uploadLimitBytes = config.maxPdfMb * 1024 * 1024,
   speechUploadLimitBytes = config.maxSpeechSegmentMb * 1024 * 1024
 } = {}) {
   const app = express();
+  const interviewer = interviewerOverride || createAIInterviewer({ ollama, documentStorage });
+  app.locals.interviewer = interviewer;
   app.use(express.json({ limit: '8mb' }));
 
   const receivePdf = multer({
@@ -109,6 +113,7 @@ export function createApp({
       const models = await ollama.listModels();
       response.json({
         ollama: 'online',
+        interviewer: { available: typeof interviewer.stream === 'function' },
         chatModel: { name: ollama.chatModel, available: models.some((name) => name === ollama.chatModel || name === `${ollama.chatModel}:latest`) },
         embeddingModel: { name: ollama.embeddingModel, available: models.some((name) => name === ollama.embeddingModel || name === `${ollama.embeddingModel}:latest`) }
       });
@@ -116,6 +121,7 @@ export function createApp({
       response.json({
         ollama: 'offline',
         error: error.message,
+        interviewer: { available: false },
         chatModel: { name: ollama.chatModel, available: false },
         embeddingModel: { name: ollama.embeddingModel, available: false }
       });
@@ -123,7 +129,42 @@ export function createApp({
   });
 
   app.get('/api/speech/health', async (_request, response) => {
-    response.json(await speech.capabilities());
+    response.json({
+      ...await speech.capabilities(),
+      maxSegmentMb: config.maxSpeechSegmentMb
+    });
+  });
+
+  app.post('/api/questions/generate', async (request, response) => {
+    const body = request.body || {};
+    const topic = typeof body.topic === 'string' ? body.topic.trim() : '';
+    const difficulty = typeof body.difficulty === 'string' ? body.difficulty.trim() : '';
+    const language = typeof body.language === 'string' ? body.language.trim() : 'en';
+    const sourceText = typeof body.sourceText === 'string' ? body.sourceText.trim() : '';
+    const previousAnswer = typeof body.previousAnswer === 'string' ? body.previousAnswer.trim() : '';
+    const askedQuestions = body.askedQuestions ?? [];
+    if (!topic || topic.length > 160 || !difficulty || difficulty.length > 40 || language.length > 40) {
+      throw new AppError(400, 'INVALID_QUESTION_REQUEST', 'Provide a topic and difficulty for the local question generator.');
+    }
+    if (!Array.isArray(askedQuestions) || !askedQuestions.every((item) => (
+      typeof item === 'string' && item.length <= 500
+    ))) {
+      throw new AppError(400, 'INVALID_QUESTION_HISTORY', 'The previous question list is invalid.');
+    }
+    if (sourceText.length > 5000 || previousAnswer.length > 5000) {
+      throw new AppError(400, 'INVALID_QUESTION_CONTEXT', 'Question context must be 5,000 characters or fewer.');
+    }
+    const activityType = body.activityType === 'active-listening' ? 'active-listening' : '';
+    const question = await generateQuestion(ollama, {
+      topic,
+      difficulty,
+      language,
+      sourceText,
+      askedQuestions,
+      previousAnswer,
+      activityType,
+    });
+    response.json({ question });
   });
 
   app.post('/api/speech/transcribe', streamSpeechAudio, async (request, response) => {
@@ -147,7 +188,10 @@ export function createApp({
       if (header.toString('ascii', 0, 4) !== 'RIFF' || header.toString('ascii', 8, 12) !== 'WAVE') {
         throw new AppError(415, 'INVALID_AUDIO_FORMAT', 'The recorded audio must be a valid WAV file.');
       }
-      transcript = await speech.transcribe(request.file.path);
+      transcript = await speech.transcribe(request.file.path, {
+        language: request.body?.language,
+        prompt: request.body?.prompt
+      });
     } finally {
       await removeUpload(request.file.path);
     }
@@ -165,9 +209,56 @@ export function createApp({
     response.send(audio);
   });
 
+  app.get('/api/interviewer/models', async (_request, response) => {
+    response.json(await interviewer.listModels());
+  });
+
+  app.post('/api/interviewer/warmup', async (request, response, next) => {
+    try {
+      response.json(await interviewer.prepareModel(request.body?.model));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/interviewer/chat', async (request, response, next) => {
+    try {
+      await interviewer.stream(request.body || {}, response);
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get('/api/documents', async (_request, response) => {
     const documents = await documentStorage.list();
     response.json(documents.map(summarizeDocument));
+  });
+
+  async function deleteDocument(id) {
+    const document = documentStorage.findMetadata
+      ? await documentStorage.findMetadata(id)
+      : await documentStorage.find(id);
+    if (!document) return null;
+    await documentProcessor.cancel?.(id);
+    await removeUpload(path.join(uploadDirectory, `${id}.pdf`));
+    if (typeof documentStorage.remove !== 'function') {
+      throw new Error('Local document storage does not support deletion.');
+    }
+    return documentStorage.remove(id);
+  }
+
+  app.delete('/api/documents', async (_request, response) => {
+    const documents = await documentStorage.list();
+    let deleted = 0;
+    for (const document of documents) {
+      if (await deleteDocument(document.id)) deleted += 1;
+    }
+    response.json({ deleted });
+  });
+
+  app.delete('/api/documents/:id', async (request, response) => {
+    const document = await deleteDocument(request.params.id);
+    response.json({ deleted: Boolean(document) });
   });
 
   app.post('/api/documents/upload', streamPdfUpload, async (request, response) => {
@@ -266,9 +357,16 @@ export function createApp({
   });
 
   app.post('/api/ask', async (request, response, next) => {
+    const requestStarted = performance.now();
     try {
       const question = typeof request.body?.question === 'string' ? request.body.question.trim() : '';
       const documentId = typeof request.body?.documentId === 'string' ? request.body.documentId : '';
+      const timings = {
+        documentLoadMs: 0,
+        queryEmbeddingMs: 0,
+        retrievalMs: 0,
+        modelAvailabilityMs: 0,
+      };
       if (!question || question.length > 2000) {
         throw new AppError(400, 'INVALID_QUESTION', 'Enter a question up to 2,000 characters.');
       }
@@ -276,23 +374,30 @@ export function createApp({
       let document = null;
       let chunks = [];
       if (documentId) {
+        let stageStarted = performance.now();
         document = await documentStorage.find(documentId);
+        timings.documentLoadMs = Math.round(performance.now() - stageStarted);
         if (!document) throw new AppError(404, 'DOCUMENT_NOT_FOUND', 'That PDF is no longer in the local library.');
+        stageStarted = performance.now();
         const [queryEmbedding] = await ollama.embed([question]);
-        chunks = retrieveTopChunks([document], queryEmbedding, 5);
+        timings.queryEmbeddingMs = Math.round(performance.now() - stageStarted);
+        stageStarted = performance.now();
+        chunks = retrieveTopChunks([document], queryEmbedding, 3);
+        timings.retrievalMs = Math.round(performance.now() - stageStarted);
       }
 
-      const hasPdfSupport = chunks.some((chunk) => chunk.similarity >= 0.22);
+      const relevantChunks = chunks.filter((chunk) => chunk.similarity >= 0.22).slice(0, 3);
+      const hasPdfSupport = relevantChunks.length > 0;
       const context = hasPdfSupport
-        ? chunks.filter((chunk) => chunk.similarity >= 0.22)
-          .map((chunk) => `[PDF page${chunk.pages.length === 1 ? '' : 's'} ${chunk.pages.join(', ')}]\n${chunk.text}`)
+        ? relevantChunks
+          .map((chunk) => `[PDF page${chunk.pages.length === 1 ? '' : 's'} ${chunk.pages.join(', ')}]\n${chunk.text.slice(0, 1200)}`)
           .join('\n\n')
         : '';
       const messages = document && hasPdfSupport
         ? [
             {
               role: 'system',
-              content: 'Answer the question using only the supplied PDF excerpts. Give a direct, concise response in simple English. If the excerpts do not contain the answer, say the PDF does not contain enough information. Do not add general knowledge, infer unsupported facts, repeat unrelated excerpts, or invent citations.'
+              content: 'Use only the supplied PDF excerpts. Return a JSON object with one string field named "answer". The answer must directly answer the question in simple English in 120 words or fewer. Do not include analysis, reasoning, planning, or mention reviewing the excerpts. If the excerpts do not contain the answer, say the PDF does not contain enough information. Do not add general knowledge, infer unsupported facts, repeat unrelated excerpts, or invent citations.'
             },
             { role: 'user', content: `Question: ${question}\n\nPDF excerpts:\n${context}` }
           ]
@@ -306,7 +411,9 @@ export function createApp({
             { role: 'user', content: question }
           ];
 
+      let stageStarted = performance.now();
       await ollama.requireModel(ollama.chatModel);
+      timings.modelAvailabilityMs = Math.round(performance.now() - stageStarted);
       response.status(200);
       response.set({
         'content-type': 'text/event-stream; charset=utf-8',
@@ -318,10 +425,31 @@ export function createApp({
       if (document && !hasPdfSupport) {
         sendEvent(response, 'notice', { text: 'This PDF does not contain enough relevant information to answer the question.' });
       }
-      await ollama.streamChat(messages, (token) => sendEvent(response, 'token', { text: token }));
-      const pages = hasPdfSupport ? [...new Set(context ? chunks
-        .filter((chunk) => chunk.similarity >= 0.22)
-        .flatMap((chunk) => chunk.pages) : [])].sort((a, b) => a - b) : [];
+      stageStarted = performance.now();
+      const modelTimings = await ollama.streamChat(
+        messages,
+        (token) => sendEvent(response, 'token', { text: token }),
+        {
+          options: { num_predict: 192 },
+          keepAlive: '30m',
+          format: {
+            type: 'object',
+            properties: { answer: { type: 'string' } },
+            required: ['answer'],
+            additionalProperties: false
+          },
+          jsonField: 'answer'
+        }
+      );
+      timings.modelGenerationMs = Math.round(performance.now() - stageStarted);
+      if (modelTimings?.loadDurationNs) timings.modelLoadMs = Math.round(modelTimings.loadDurationNs / 1e6);
+      if (modelTimings?.promptEvalDurationNs) timings.promptEvaluationMs = Math.round(modelTimings.promptEvalDurationNs / 1e6);
+      if (modelTimings?.evalDurationNs) timings.tokenGenerationMs = Math.round(modelTimings.evalDurationNs / 1e6);
+      if (modelTimings?.totalDurationNs) timings.ollamaTotalMs = Math.round(modelTimings.totalDurationNs / 1e6);
+      const pages = hasPdfSupport ? [...new Set(relevantChunks.flatMap((chunk) => chunk.pages))].sort((a, b) => a - b) : [];
+      timings.totalRequestMs = Math.round(performance.now() - requestStarted);
+      console.info(`[pdf-qa-timing] ${JSON.stringify(timings)}`);
+      sendEvent(response, 'timings', timings);
       sendEvent(response, 'sources', { pages, documentName: document?.name || null });
       sendEvent(response, 'done', {});
       response.end();

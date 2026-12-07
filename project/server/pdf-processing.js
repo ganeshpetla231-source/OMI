@@ -172,7 +172,15 @@ export function createDocumentProcessor({
 } = {}) {
   const queue = [];
   const jobs = new Map();
+  const cancelled = new Set();
   let running = false;
+
+  function throwIfCancelled(id) {
+    if (!cancelled.has(id)) return;
+    const error = new Error('PDF processing was cancelled because the document was deleted.');
+    error.code = 'DOCUMENT_DELETION_REQUESTED';
+    throw error;
+  }
 
   async function processDocument(id) {
     const filePath = path.join(uploadDirectory, `${id}.pdf`);
@@ -181,6 +189,7 @@ export function createDocumentProcessor({
     let removeUpload = false;
 
     try {
+      throwIfCancelled(id);
       document = documentStorage.findMetadata
         ? await documentStorage.findMetadata(id)
         : await documentStorage.find(id);
@@ -202,6 +211,7 @@ export function createDocumentProcessor({
 
       let totalCharacters = Number(document.totalTextCharacters || 0);
       for (let pageNumber = Number(document.processedPages || 0) + 1; pageNumber <= reader.pageCount; pageNumber += 1) {
+        throwIfCancelled(id);
         const page = await reader.getPage(pageNumber);
         if (typeof page.text !== 'string') {
           throw new Error(`Could not extract text from PDF page ${pageNumber}.`);
@@ -218,6 +228,7 @@ export function createDocumentProcessor({
         for (let offset = 0; offset < chunks.length; offset += EMBEDDING_BATCH_SIZE) {
           const batch = chunks.slice(offset, offset + EMBEDDING_BATCH_SIZE);
           const embeddings = await ollama.embed(batch.map((chunk) => chunk.text));
+          throwIfCancelled(id);
           if (!Array.isArray(embeddings) || embeddings.length !== batch.length
             || embeddings.some((embedding) => !Array.isArray(embedding) || embedding.length === 0)) {
             throw new Error('The local embedding model returned an invalid response.');
@@ -230,6 +241,7 @@ export function createDocumentProcessor({
           })));
         }
 
+        throwIfCancelled(id);
         await documentStorage.savePageChunks(id, pageNumber, savedChunks);
         document.processedPages = pageNumber;
         document.totalTextCharacters = totalCharacters;
@@ -250,7 +262,7 @@ export function createDocumentProcessor({
       removeUpload = true;
     } catch (error) {
       removeUpload = true;
-      if (document) {
+      if (document && error.code !== 'DOCUMENT_DELETION_REQUESTED') {
         document.status = 'failed';
         document.error = processingErrorMessage(error);
         await documentStorage.save(document);
@@ -295,6 +307,15 @@ export function createDocumentProcessor({
     return promise;
   }
 
+  async function cancel(id) {
+    cancelled.add(id);
+    try {
+      await jobs.get(id);
+    } finally {
+      cancelled.delete(id);
+    }
+  }
+
   async function recover() {
     const documents = await documentStorage.list();
     await Promise.all(documents
@@ -305,7 +326,7 @@ export function createDocumentProcessor({
       .map((document) => unlinkIfPresent(path.join(uploadDirectory, `${document.id}.pdf`))));
   }
 
-  return { enqueue, recover };
+  return { enqueue, recover, cancel };
 }
 
 export const documentProcessor = createDocumentProcessor();

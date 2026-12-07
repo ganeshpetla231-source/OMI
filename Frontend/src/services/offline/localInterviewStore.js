@@ -1,6 +1,78 @@
 import { getAllRecords, getRecord, putRecord, deleteRecord } from './db';
 import { listLocalQuestions, randomLocalQuestions } from './localQuestions';
 import { generateQuestionsFromNote, generateQuestionsFromResume } from './notesProcessor';
+import { localSpeechApiBase } from '../localSpeechApi';
+
+const RECENT_SESSION_LIMIT = 12;
+const RECENT_QUESTION_LIMIT = 100;
+const ACTIVE_LISTENING_STORIES = [
+  {
+    id: 'dashboard-delay',
+    text: "On Tuesday, Priya was preparing a client demo for Friday. On Wednesday morning, the client reported that the dashboard showed yesterday's figures. Priya told her manager, paused new feature work, and traced the issue to a delayed data refresh. She shared a revised demo time, then worked with an analyst to verify the fix. On Thursday afternoon, she sent the client a screenshot of the corrected data and offered a short preview call.",
+    questions: [
+      'What problem did the client notice in the dashboard?',
+      'What work did Priya pause after hearing about the problem?',
+      'Who helped Priya verify the fix?',
+      'What did Priya offer the client on Thursday afternoon?',
+      'Why did Priya share a revised demo time?',
+    ],
+  },
+  {
+    id: 'clinic-reminder',
+    text: 'At a neighborhood clinic, Omar noticed that several patients were missing follow-up appointments. He asked the receptionist what patients found confusing and learned that reminders used unfamiliar medical terms. Omar drafted a shorter message with the appointment date, location, and a phone number for questions. The clinic tested it for two weeks and saw more patients confirm their visits. Omar then asked staff to review the wording before using it for every department.',
+    questions: [
+      'What had Omar noticed about the follow-up appointments?',
+      'What did the receptionist say was confusing?',
+      'Which details did Omar put in the new reminder?',
+      'How long did the clinic test the shorter message?',
+      'What did Omar ask staff to do before wider use?',
+    ],
+  },
+  {
+    id: 'warehouse-labels',
+    text: 'During a busy shift, Lena saw that two boxes had similar labels and were placed on the wrong cart. She stopped the next cart from leaving, checked the order numbers with a coworker, and moved both boxes to the correct locations. Lena told the shift lead what happened and suggested adding a large color mark to the labels. The team tried the change on one aisle and reviewed the results at the end of the week.',
+    questions: [
+      'What made Lena realize the boxes might be on the wrong cart?',
+      'What did Lena do before the next cart left?',
+      'Who checked the order numbers with Lena?',
+      'What change did Lena suggest for the labels?',
+      'When did the team review the trial results?',
+    ],
+  },
+  {
+    id: 'community-event',
+    text: 'A community group planned an outdoor reading event for Saturday. On Friday, the forecast changed to heavy rain. Mei contacted the library about using its meeting room, asked volunteers to move the book tables indoors, and sent families a message with the new entrance. One volunteer could not attend, so Mei paired two shorter shifts to cover the welcome desk. The event started on time, and the group kept the same reading schedule.',
+    questions: [
+      'What changed about the weather forecast?',
+      'Where did Mei arrange to hold the event?',
+      'What information did Mei send to families?',
+      'How did Mei cover the welcome desk?',
+      'Which part of the event plan stayed the same?',
+    ],
+  },
+];
+
+const COMMUNICATION_FALLBACKS = [
+  'What is one sign that a listener needs more context before making a decision?',
+  'How would you bring a conversation back to its purpose when it starts to drift?',
+  'Which detail would you include first when explaining an unexpected change to a team?',
+  'How do you check that a quiet participant has had a fair chance to contribute?',
+  'What helps you decide whether to ask another question or offer a solution?',
+  'How would you make a complex update easier to remember after a meeting?',
+  'What would you do when a person agrees in the moment but does not follow through?',
+  'How can you show empathy while still being clear about a boundary?',
+  'What makes a follow-up message useful after a difficult conversation?',
+  'How would you respond if a listener focused on a minor detail and missed the main point?',
+  'What would you ask to understand why a proposed change concerns someone?',
+  'How do you make a message clear when people need different levels of detail?',
+];
+
+const QUESTION_STOP_WORDS = new Set([
+  'about', 'after', 'again', 'also', 'could', 'describe', 'does', 'from', 'have', 'into',
+  'more', 'should', 'that', 'their', 'them', 'there', 'these', 'they', 'this', 'what',
+  'when', 'where', 'which', 'while', 'with', 'would', 'your', 'and', 'are', 'for', 'the',
+  'was', 'were', 'you', 'how', 'who', 'why', 'one', 'someone', 'something',
+]);
 
 function createId(prefix = '') {
   const uuid = globalThis.crypto?.randomUUID?.()
@@ -37,6 +109,170 @@ function createTemplateQuestion(payload, index) {
   };
 }
 
+function normalizedQuestion(text) {
+  return String(text || '').toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/gu, ' ').trim();
+}
+
+function questionTokens(text) {
+  return new Set(normalizedQuestion(text).split(' ')
+    .filter((word) => word.length > 2 && !QUESTION_STOP_WORDS.has(word)));
+}
+
+function similarQuestion(candidate, previousQuestions) {
+  const candidateNormalized = normalizedQuestion(candidate);
+  const candidateTokens = questionTokens(candidate);
+  return previousQuestions.some((previous) => {
+    const previousNormalized = normalizedQuestion(previous);
+    if (!candidateNormalized || !previousNormalized) return false;
+    if (candidateNormalized === previousNormalized) return true;
+    const previousTokens = questionTokens(previous);
+    const shared = [...candidateTokens].filter((word) => previousTokens.has(word)).length;
+    const smallerSet = Math.min(candidateTokens.size, previousTokens.size);
+    const totalSet = candidateTokens.size + previousTokens.size - shared;
+    return shared >= 4 && (
+      shared / Math.max(1, smallerSet) >= 0.8
+      || shared / Math.max(1, totalSet) >= 0.65
+    );
+  });
+}
+
+function questionWithoutStory(question, story) {
+  if (!story) return question.text;
+  const prefix = `Listen to this short story:\n${story.text}\n\n`;
+  return question.text.startsWith(prefix) ? question.text.slice(prefix.length) : question.text;
+}
+
+async function getRecentQuestionTexts(excludeInterviewId) {
+  const snapshots = (await getAllRecords('interviews'))
+    .filter((snapshot) => snapshot.interview?.id && snapshot.interview.id !== excludeInterviewId)
+    .sort((left, right) => String(right.interview.updatedAt || right.interview.createdAt || right.savedAt)
+      .localeCompare(String(left.interview.updatedAt || left.interview.createdAt || left.savedAt)))
+    .slice(0, RECENT_SESSION_LIMIT);
+  const questions = [];
+  for (const snapshot of snapshots) {
+    const story = snapshot.interview.activity?.story;
+    for (const question of [...(snapshot.interview.questions || [])].reverse()) {
+      if (question?.text) questions.push(questionWithoutStory(question, story));
+      if (questions.length >= RECENT_QUESTION_LIMIT) return questions;
+    }
+  }
+  return questions;
+}
+
+async function requestLocalCommunicationQuestion({
+  topic,
+  difficulty,
+  language,
+  askedQuestions,
+  previousAnswer = '',
+  activity,
+}) {
+  if (typeof globalThis.fetch !== 'function') return null;
+  const body = {
+    topic,
+    difficulty,
+    language: language || 'en',
+    askedQuestions,
+    previousAnswer,
+    ...(activity ? {
+      activityType: activity.type,
+      sourceText: activity.story.text,
+    } : {}),
+  };
+  let response;
+  try {
+    const options = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    };
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      options.signal = AbortSignal.timeout(45000);
+    }
+    response = await globalThis.fetch(`${localSpeechApiBase}/questions/generate`, options);
+  } catch {
+    return null;
+  }
+  if (response.status === 404 || response.status >= 500) return null;
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result?.error?.message || result?.message || 'Local question generation failed.');
+  }
+  if (typeof result?.question !== 'string' || !result.question.trim()) {
+    throw new Error('The local question service returned an invalid question.');
+  }
+  return result.question.trim();
+}
+
+function createCommunicationRecord(text, interview, source) {
+  const skill = interview.skills?.[0] || interview.skill || 'Communication';
+  return {
+    id: createId('communication_'),
+    text,
+    expectedAnswer: 'Answer clearly and support your point with a specific detail or example.',
+    keywords: [skill, 'clarity', 'example'],
+    evaluationCriteria: ['Answer the question directly', 'Use relevant details'],
+    timeLimitSeconds: 120,
+    skill,
+    difficulty: interview.difficulty || 'beginner',
+    source,
+  };
+}
+
+function formatStoryQuestion(story, question) {
+  return `Listen to this short story:\n${story.text}\n\n${question}`;
+}
+
+async function createCommunicationQuestion(interview, {
+  availableQuestions = [],
+  askedQuestions = [],
+  previousAnswer = '',
+  activity = null,
+} = {}) {
+  const skill = activity ? 'Active listening' : interview.skills?.[0] || interview.skill || 'Communication';
+  const generated = await requestLocalCommunicationQuestion({
+    topic: skill,
+    difficulty: interview.difficulty || 'beginner',
+    language: interview.language || 'en',
+    askedQuestions,
+    previousAnswer,
+    activity,
+  });
+  if (generated && !similarQuestion(generated, askedQuestions)) {
+    const record = createCommunicationRecord(
+      activity ? formatStoryQuestion(activity.story, generated) : generated,
+      { ...interview, skills: [skill] },
+      'ollama',
+    );
+    return toQuestionSnapshot(record);
+  }
+
+  if (activity) {
+    const storyQuestion = activity.story.questions.find((question) => !similarQuestion(question, askedQuestions));
+    if (storyQuestion) {
+      return toQuestionSnapshot(createCommunicationRecord(
+        formatStoryQuestion(activity.story, storyQuestion),
+        { ...interview, skills: [skill] },
+        'active-listening',
+      ));
+    }
+  }
+
+  const preferredSkillQuestions = interview.skills?.length
+    ? availableQuestions.filter((question) => interview.skills.includes(question.skill))
+    : [];
+  const candidates = preferredSkillQuestions.length ? preferredSkillQuestions : availableQuestions;
+  const candidate = candidates.find((question) => !similarQuestion(question.text, askedQuestions))
+    || COMMUNICATION_FALLBACKS.find((question) => !similarQuestion(question, askedQuestions));
+  if (!candidate) {
+    throw new Error('No distinct offline communication questions remain. Start the local Ollama service to generate more.');
+  }
+  if (typeof candidate === 'string') {
+    return toQuestionSnapshot(createCommunicationRecord(candidate, interview, 'bank'));
+  }
+  return toQuestionSnapshot(candidate);
+}
+
 export async function appendLocalInterviewQuestion(interviewId, afterQuestionIndex) {
   const snapshot = await getInterviewSnapshot(interviewId);
   if (!snapshot?.interview) throw new Error('Interview not found in saved interview data.');
@@ -56,14 +292,32 @@ export async function appendLocalInterviewQuestion(interviewId, afterQuestionInd
     language: interview.language,
   };
   const available = await listLocalQuestions({ ...filters, page: 1, limit: Number.MAX_SAFE_INTEGER });
-  const seenIds = new Set(interview.questions.map((question) => question.questionId));
-  const seenTexts = new Set(interview.questions.map((question) => question.text.trim().toLowerCase()));
-  const candidates = available.items.filter((question) => (
-    !seenIds.has(question.id) && !seenTexts.has(question.text.trim().toLowerCase())
-  ));
-  const next = candidates.length
-    ? toQuestionSnapshot(candidates[Math.floor(Math.random() * candidates.length)])
-    : createTemplateQuestion(interview, interview.questions.length);
+  let next;
+  if (interview.category === 'communication') {
+    const recent = await getRecentQuestionTexts(interview.id);
+    const askedQuestions = [
+      ...recent,
+      ...interview.questions.map((question) => questionWithoutStory(question, interview.activity?.story)),
+    ];
+    const answers = await listLocalAnswers(interviewId);
+    const savedAnswer = snapshot.answers?.[String(afterQuestionIndex)]
+      || answers.find((answer) => Number(answer.questionIndex) === Number(afterQuestionIndex));
+    next = await createCommunicationQuestion(interview, {
+      availableQuestions: available.items,
+      askedQuestions,
+      previousAnswer: savedAnswer?.answerText || savedAnswer?.answer || '',
+      activity: interview.activity || null,
+    });
+  } else {
+    const seenIds = new Set(interview.questions.map((question) => question.questionId));
+    const seenTexts = new Set(interview.questions.map((question) => question.text.trim().toLowerCase()));
+    const candidates = available.items.filter((question) => (
+      !seenIds.has(question.id) && !seenTexts.has(question.text.trim().toLowerCase())
+    ));
+    next = candidates.length
+      ? toQuestionSnapshot(candidates[Math.floor(Math.random() * candidates.length)])
+      : createTemplateQuestion(interview, interview.questions.length);
+  }
   const updated = {
     ...interview,
     questions: [...interview.questions, next],
@@ -84,6 +338,7 @@ export async function createLocalInterview(payload, prefix = 'local_') {
     language: payload.language,
   };
   let selected;
+  let activity = null;
   if (payload.source === 'notes') {
     const generated = await generateQuestionsFromNote(payload.noteId, { ...filters, count });
     selected = generated.items.map(toQuestionSnapshot);
@@ -97,6 +352,20 @@ export async function createLocalInterview(payload, prefix = 'local_') {
       : null;
     if (preferredQuestion) {
       selected = [toQuestionSnapshot(preferredQuestion)];
+    } else if (payload.category === 'communication') {
+      const recent = await getRecentQuestionTexts();
+      const selectedSkills = Array.isArray(payload.skills) ? payload.skills : [];
+      const requestsActiveListening = (payload.language || 'en') === 'en'
+        && selectedSkills.some((skill) => /^active listening$/iu.test(String(skill).trim()));
+      if (requestsActiveListening) {
+        const story = ACTIVE_LISTENING_STORIES[Math.floor(Math.random() * ACTIVE_LISTENING_STORIES.length)];
+        activity = { type: 'active-listening', story };
+      }
+      selected = [await createCommunicationQuestion(payload, {
+        availableQuestions: allMatching.items,
+        askedQuestions: recent,
+        activity,
+      })];
     } else {
       const selectedSkills = Array.isArray(payload.skills) ? payload.skills : [];
       const candidates = selectedSkills.length
@@ -124,6 +393,7 @@ export async function createLocalInterview(payload, prefix = 'local_') {
     id: createId(prefix),
     clientId: createId(),
     ...payload,
+    ...(activity ? { activity } : {}),
     questionCount: selected.length,
     questions: selected,
     status: 'draft',

@@ -20,7 +20,7 @@ app.use(
       if (!origin || env.clientUrls.includes(origin) || env.clientUrls.includes("*")) {
         callback(null, true);
       } else {
-        callback(new Error("Origin not allowed by CORS"));
+        callback(new ApiError(403, "Origin not allowed by CORS"));
       }
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],

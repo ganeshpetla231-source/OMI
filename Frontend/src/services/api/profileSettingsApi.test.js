@@ -5,6 +5,7 @@ import { apiClient } from './client';
 import { enqueueSyncOperation } from '../offline/syncQueue';
 import { mockProfileApi } from '../mock/profileApi';
 import { saveLocalSettings } from '../offline/profileSettings';
+import { deleteAllLocalDocuments } from '../localDocumentsApi';
 
 vi.mock('./client', () => ({
   apiClient: {
@@ -15,6 +16,7 @@ vi.mock('./client', () => ({
 }));
 
 vi.mock('../offline/syncQueue', () => ({ enqueueSyncOperation: vi.fn() }));
+vi.mock('../localDocumentsApi', () => ({ deleteAllLocalDocuments: vi.fn() }));
 vi.mock('../offline/profileSettings', () => ({
   saveLocalProfile: vi.fn(async (profile) => profile),
   clearCurrentUserData: vi.fn(),
@@ -56,6 +58,7 @@ describe('profile and settings API offline synchronization', () => {
     localStorage.setItem('talkready_user', JSON.stringify({ id: 'student-1' }));
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
     enqueueSyncOperation.mockResolvedValue({});
+    deleteAllLocalDocuments.mockResolvedValue({ deleted: 0 });
     mockProfileApi.update.mockResolvedValue({ id: 'student-1', name: 'Updated' });
   });
 
@@ -111,6 +114,7 @@ describe('profile and settings API offline synchronization', () => {
     await expect(settingsApi.deleteData()).resolves.toEqual({ message: 'Data deleted.' });
 
     expect(apiClient.delete).toHaveBeenCalledWith('/settings/data', { data: { confirm: 'DELETE' } });
+    expect(deleteAllLocalDocuments).toHaveBeenCalledOnce();
     expect(enqueueSyncOperation).not.toHaveBeenCalled();
   });
 

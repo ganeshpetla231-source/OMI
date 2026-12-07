@@ -30,6 +30,8 @@ function writeWaveText(view, offset, value) {
   }
 }
 
+const MAX_SPEECH_SEGMENT_BYTES = 100 * 1024 * 1024;
+
 async function convertAudioBlobToWav(blob) {
   const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextConstructor) throw new Error('This browser cannot convert recorded audio for local transcription.');
@@ -102,6 +104,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
   const [uploadProgress, setUploadProgress] = useState(null);
+  const [deletingDocumentId, setDeletingDocumentId] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -167,6 +170,33 @@ export default function App() {
       setProgress('');
       setUploadProgress(null);
       if (inputRef.current) inputRef.current.value = '';
+    }
+  }
+
+  async function handleDeleteDocument(document) {
+    if (deletingDocumentId || !window.confirm(`Permanently delete "${document.name}" and its local search index?`)) return;
+    setError('');
+    setSuccess('');
+    setDeletingDocumentId(document.id);
+    setDocuments((current) => current.filter((item) => item.id !== document.id));
+    if (selectedDocument === document.id) {
+      setSelectedDocument('');
+      setAnswer('');
+      setAnswerPages([]);
+    }
+    if (selectedInterviewDocument === document.id) setSelectedInterviewDocument('');
+    try {
+      await api(`/documents/${encodeURIComponent(document.id)}`, { method: 'DELETE' });
+      setSuccess(`Deleted "${document.name}" from the local library.`);
+    } catch (cause) {
+      setError(cause.message);
+      try {
+        await refresh();
+      } catch (refreshError) {
+        setError(`${cause.message} The library could not be refreshed: ${refreshError.message}`);
+      }
+    } finally {
+      setDeletingDocumentId('');
     }
   }
 
@@ -463,6 +493,15 @@ export default function App() {
                   >
                     {documentProgress(document)}
                   </span>
+                  <button
+                    className="secondary-button"
+                    type="button"
+                    onClick={() => { void handleDeleteDocument(document); }}
+                    disabled={Boolean(deletingDocumentId)}
+                    aria-label={`Delete ${document.name}`}
+                  >
+                    {deletingDocumentId === document.id ? 'Deleting…' : 'Delete'}
+                  </button>
                 </li>
               ))}
             </ul>
@@ -767,6 +806,9 @@ function VoiceControls({ disabled, onBusyChange, onTranscript }) {
 
   async function transcribeSegment(blob) {
     const wav = await convertAudioBlobToWav(blob);
+    if (wav.size > MAX_SPEECH_SEGMENT_BYTES) {
+      throw new Error('This voice segment is too large. Maximum size is 100 MB.');
+    }
     const form = new FormData();
     form.append('audio', wav, 'voice-segment.wav');
     const response = await fetch('/api/speech/transcribe', { method: 'POST', body: form });

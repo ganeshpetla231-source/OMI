@@ -2,11 +2,14 @@ import { Link } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 import { useTranslation } from '../context/LanguageContext';
 import { localServiceUrl } from '../utils/localServiceUrl';
+import { useAIInterviewerLauncher } from '../context/AIInterviewerContext';
+import { Button } from '../components/ui/Button';
 
 const offlineCoachUrl = localServiceUrl(import.meta.env.VITE_OFFLINE_COACH_URL || 'http://127.0.0.1:4174/');
 
 export default function OfflineInterviewCoachPage() {
   const { t } = useTranslation();
+  const openInterviewer = useAIInterviewerLauncher();
 
   return (
     <section className="space-y-4">
@@ -22,9 +25,18 @@ export default function OfflineInterviewCoachPage() {
         >
           {t('offlineCoach.backToSetup')}
         </Link>
+        <Button
+          variant="secondary"
+          onClick={() => openInterviewer({
+            mode: 'interview',
+            message: 'Practice interview questions based on my selected PDF.',
+          })}
+        >
+          {t('aiInterviewer.open')}
+        </Button>
       </header>
 
-      <p className="rounded-lg border border-slate-200 bg-white p-3 text-sm text-muted dark:border-slate-700 dark:bg-slate-900 dark:text-muted-dark">
+      <p className="glass-panel rounded-lg border p-3 text-sm text-muted dark:text-muted-dark">
         {t('offlineCoach.localServiceNotice')}
       </p>
 

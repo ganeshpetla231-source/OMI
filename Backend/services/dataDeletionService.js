@@ -55,7 +55,7 @@ async function deleteAllUserData(userId, { keepUser = false, keepSettings = fals
     if (!mongoose.models[name]) continue;
     const model = mongoose.models[name];
     const result = await model.deleteMany({ user: userId });
-    counts[name] = result.deletedCount || 0;
+    counts[name] = (counts[name] || 0) + (result.deletedCount || 0);
   }
 
   if (!keepSettings) {

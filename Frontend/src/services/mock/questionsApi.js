@@ -1,6 +1,9 @@
 import { chooseRandomQuestions, filterQuestions, paginateQuestions, uniqueQuestionValues } from '../../utils/questionData';
 import { generateQuestionsFromNote, generateQuestionsFromResume } from '../offline/notesProcessor';
 import { getMockQuestionBank } from './questionStore';
+import questionBankQuestions from '../../assets/seed/questions.bank.en.json';
+
+const questionBankSkills = new Set(questionBankQuestions.map((question) => question.skill));
 
 function listOptions(values, category) {
   const activeQuestions = getMockQuestionBank().filter((question) => question.isActive !== false);
@@ -41,7 +44,7 @@ export const mockQuestionsApi = {
     const questions = getMockQuestionBank().filter((question) => question.isActive !== false && (
       (!category || question.category === category)
       && (!jobRole || question.jobRole === jobRole)
-    ));
+    ) && questionBankSkills.has(question.skill));
     return { items: uniqueQuestionValues(questions, 'skill'), offline: false };
   },
 

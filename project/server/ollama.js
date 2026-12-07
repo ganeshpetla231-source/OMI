@@ -80,6 +80,96 @@ function createAnswerFilter(onToken) {
   };
 }
 
+function createJsonStringFilter(fieldName, onToken) {
+  const marker = JSON.stringify(fieldName);
+  let pending = '';
+  let started = false;
+  let finished = false;
+  let escaped = false;
+  let unicodeDigits = null;
+
+  function push(text) {
+    if (finished) return;
+    pending += text;
+    if (!started) {
+      const markerIndex = pending.indexOf(marker);
+      if (markerIndex < 0) {
+        pending = pending.slice(-(marker.length - 1));
+        return;
+      }
+      const colonIndex = pending.indexOf(':', markerIndex + marker.length);
+      if (colonIndex < 0) {
+        pending = pending.slice(markerIndex);
+        return;
+      }
+      let valueIndex = colonIndex + 1;
+      while (/\s/u.test(pending[valueIndex] || '') && valueIndex < pending.length) valueIndex += 1;
+      if (valueIndex >= pending.length) {
+        pending = pending.slice(markerIndex);
+        return;
+      }
+      if (pending[valueIndex] !== '"') {
+        throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama returned an invalid answer format.');
+      }
+      pending = pending.slice(valueIndex + 1);
+      started = true;
+    }
+
+    let consumed = 0;
+    while (consumed < pending.length) {
+      const character = pending[consumed];
+      if (unicodeDigits !== null) {
+        if (!/[0-9a-f]/iu.test(character)) {
+          throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama returned an invalid answer format.');
+        }
+        unicodeDigits += character;
+        if (unicodeDigits.length === 4) {
+          onToken(String.fromCharCode(Number.parseInt(unicodeDigits, 16)));
+          unicodeDigits = null;
+        }
+        consumed += 1;
+        continue;
+      }
+      if (escaped) {
+        escaped = false;
+        if (character === 'u') {
+          unicodeDigits = '';
+        } else {
+          const escapes = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+          if (!Object.hasOwn(escapes, character)) {
+            throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama returned an invalid answer format.');
+          }
+          onToken(escapes[character]);
+        }
+        consumed += 1;
+        continue;
+      }
+      if (character === '\\') {
+        escaped = true;
+        consumed += 1;
+        continue;
+      }
+      if (character === '"') {
+        finished = true;
+        consumed += 1;
+        break;
+      }
+      onToken(character);
+      consumed += 1;
+    }
+    pending = pending.slice(consumed);
+  }
+
+  return {
+    push,
+    finish() {
+      if (!started || !finished || escaped || unicodeDigits !== null) {
+        throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama returned an incomplete answer.');
+      }
+    }
+  };
+}
+
 export function createOllamaClient({
   baseUrl = config.ollamaBaseUrl,
   chatModel = config.chatModel,
@@ -98,16 +188,18 @@ export function createOllamaClient({
     }
   }
 
-  async function request(endpoint, body) {
+  async function request(endpoint, body, { signal } = {}) {
     let response;
     try {
+      const timeoutSignal = AbortSignal.timeout(180_000);
       response = await fetchImpl(`${baseUrl}${endpoint}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(180_000)
+        signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal
       });
     } catch (error) {
+      if (signal?.aborted) throw error;
       throw new AppError(503, 'OLLAMA_OFFLINE', 'Ollama is not running on this computer.');
     }
 
@@ -166,7 +258,8 @@ export function createOllamaClient({
     await requireModel(embeddingModel);
     const response = await request('/api/embed', {
       model: embeddingModel,
-      input: missing.map((item) => item.text)
+      input: missing.map((item) => item.text),
+      keep_alive: '30m'
     });
     const result = await response.json();
     if (!Array.isArray(result.embeddings)
@@ -187,16 +280,17 @@ export function createOllamaClient({
     return results;
   }
 
-  async function chat(messages, { format, options, think = false } = {}) {
-    await requireModel(chatModel);
+  async function chat(messages, { format, options, think = false, model = chatModel, signal } = {}) {
+    await requireModel(model);
     const response = await request('/api/chat', {
-      model: chatModel,
+      model,
       messages,
       stream: false,
       think,
+      keep_alive: '30m',
       ...(format ? { format } : {}),
       ...(options ? { options } : {})
-    });
+    }, { signal });
     const result = await response.json();
     if (typeof result.message?.content !== 'string') {
       throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama returned an invalid chat response.');
@@ -204,23 +298,49 @@ export function createOllamaClient({
     return finalChatContent(result.message.content);
   }
 
-  async function streamChat(messages, onToken, { options = { num_predict: 512 } } = {}) {
-    await requireModel(chatModel);
+  async function streamChat(messages, onToken, {
+    options = { num_predict: 512 },
+    keepAlive = '30m',
+    model = chatModel,
+    signal,
+    format,
+    jsonField
+  } = {}) {
+    await requireModel(model);
     const response = await request('/api/chat', {
-      model: chatModel,
+      model,
       messages,
       stream: true,
       think: false,
-      options
-    });
+      keep_alive: keepAlive,
+      options,
+      ...(format ? { format } : {})
+    }, { signal });
     if (!response.body) {
       throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama did not provide a response stream.');
     }
 
-    const filter = createAnswerFilter(onToken);
+    const filter = jsonField
+      ? createJsonStringFilter(jsonField, onToken)
+      : createAnswerFilter(onToken);
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let pending = '';
+    let timings = null;
+    function consume(event) {
+      const token = event.message?.content || '';
+      if (token) filter.push(token);
+      if (event.done) {
+        timings = {
+          ...(Number.isFinite(event.total_duration) ? { totalDurationNs: event.total_duration } : {}),
+          ...(Number.isFinite(event.load_duration) ? { loadDurationNs: event.load_duration } : {}),
+          ...(Number.isFinite(event.prompt_eval_duration) ? { promptEvalDurationNs: event.prompt_eval_duration } : {}),
+          ...(Number.isFinite(event.eval_duration) ? { evalDurationNs: event.eval_duration } : {}),
+          ...(Number.isFinite(event.prompt_eval_count) ? { promptEvalCount: event.prompt_eval_count } : {}),
+          ...(Number.isFinite(event.eval_count) ? { evalCount: event.eval_count } : {})
+        };
+      }
+    }
     while (true) {
       const { done, value } = await reader.read();
       pending += decoder.decode(value || new Uint8Array(), { stream: !done });
@@ -228,18 +348,15 @@ export function createOllamaClient({
       pending = lines.pop() || '';
       for (const line of lines) {
         if (!line.trim()) continue;
-        const event = JSON.parse(line);
-        const token = event.message?.content || '';
-        if (token) filter.push(token);
+        consume(JSON.parse(line));
       }
       if (done) break;
     }
     if (pending.trim()) {
-      const event = JSON.parse(pending);
-      const token = event.message?.content || '';
-      if (token) filter.push(token);
+      consume(JSON.parse(pending));
     }
     filter.finish();
+    return timings;
   }
 
   return { listModels, requireModel, embed, chat, streamChat, chatModel, embeddingModel };

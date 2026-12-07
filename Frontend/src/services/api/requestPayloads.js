@@ -24,6 +24,7 @@ const interviewCreateFields = [
   'jobRole',
   'skill',
   'skills',
+  'preferredQuestionId',
   'mode',
   'style',
   'noteId',

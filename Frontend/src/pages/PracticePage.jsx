@@ -200,7 +200,7 @@ export default function PracticePage() {
         <Badge tone="primary">{t('practice.streak', { count: streakCount })}</Badge>
       </header>
 
-      <p className="mb-5 rounded-xl border border-slate-200 bg-white p-3 text-sm text-muted dark:border-slate-700 dark:bg-slate-900 dark:text-muted-dark">
+      <p className="glass-panel mb-5 rounded-xl border p-3 text-sm text-muted dark:text-muted-dark">
         {t('practice.promptLanguageNotice')}
       </p>
 
@@ -253,12 +253,12 @@ export default function PracticePage() {
                   </div>
                 </div>
                 {id === 'daily' && question && (
-                  <blockquote className="mt-4 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800">
+                  <blockquote className="mt-4 rounded-lg bg-white/40 p-3 text-sm backdrop-blur-md dark:bg-white/5">
                     <span className="font-medium">{t('practice.todaysPrompt')} </span>{question.text}
                   </blockquote>
                 )}
                 {question && id !== 'daily' && (
-                  <blockquote className="mt-4 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800">
+                  <blockquote className="mt-4 rounded-lg bg-white/40 p-3 text-sm backdrop-blur-md dark:bg-white/5">
                     <span className="font-medium">{t('practice.prompt')} </span>{question.text}
                   </blockquote>
                 )}

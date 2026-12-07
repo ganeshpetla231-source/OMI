@@ -43,10 +43,10 @@ Never put credentials or private keys in Vite variables: values are bundled into
 
 ### Category, role, skill, or question
 
-1. Add local question records to `src/assets/seed/questions.en.json` only when they are part of the seeded offline bank. Keep each question's category, role, skill, language, expected answer, keywords, criteria, and time limit complete.
-2. Update backend seed data and contract validation in the backend project when applicable. The frontend seed alone does not populate a remote database.
+1. Add shared Question Bank records to `Frontend/src/assets/seed/questions.bank.en.json` (or `questions.localized.json` for Telugu/Hindi). Include the exact configured skill label, unique prompt and ID, role, category, difficulty, language, tags, sample answer, key points, follow-ups, keywords, and time limit. The backend seeder reads this shared data.
+2. Keep the existing `questions.en.json` and `questions.communication.en.json` records for their local practice use; do not generate copies of one prompt by changing only its role.
 3. Increment `SEED_VERSION` in `src/services/offline/localQuestions.js` when adding/changing seed records so existing clients refresh the cached bank.
-4. Fetch remote taxonomy using `questionsApi`; do not hardcode a separate role or skill list in a page.
+4. Run `npm run check:question-bank` from the repository root to check configured skills, plus the frontend and backend tests.
 
 ### Language
 

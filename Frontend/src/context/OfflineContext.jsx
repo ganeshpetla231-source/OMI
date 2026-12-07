@@ -39,9 +39,6 @@ export function OfflineProvider({ children }) {
   }, []);
 
   const checkServer = useCallback(async () => {
-<<<<<<< HEAD
-    setIsOnline(navigator.onLine);
-=======
     if (!navigator.onLine) {
       setIsOnline(false);
       setIsServerReachable(false);
@@ -49,7 +46,6 @@ export function OfflineProvider({ children }) {
       return false;
     }
     setIsOnline(true);
->>>>>>> origin/feature/balakrishna
     try {
       await apiClient.get('/health', { timeout: 5000 });
       setIsServerReachable(true);
@@ -128,12 +124,8 @@ export function OfflineProvider({ children }) {
     };
     const handleOffline = () => {
       setIsOnline(false);
-<<<<<<< HEAD
-      void checkServer();
-=======
       setIsServerReachable(false);
       setServerError(null);
->>>>>>> origin/feature/balakrishna
     };
     const handleQueueChanged = () => { void refreshQueue(); };
     const handleStorageWarning = (event) => setStorageWarning(event.detail?.message || t('offline.storageWarning'));

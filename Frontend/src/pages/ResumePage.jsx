@@ -13,6 +13,7 @@ import { ROUTES } from '../config/routes';
 import { questionsApi } from '../services/api/questionsApi';
 import { resumesApi } from '../services/api/resumesApi';
 import { validateResumeFile } from '../utils/resumeValidation';
+import { useAIInterviewerLauncher } from '../context/AIInterviewerContext';
 
 function extractionValues(value) {
   if (!Array.isArray(value)) return [];
@@ -39,6 +40,7 @@ export default function ResumePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { isAuthenticated, isGuest } = useAuth();
+  const openInterviewer = useAIInterviewerLauncher();
   const fileInput = useRef(null);
   const [resumes, setResumes] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -233,6 +235,24 @@ export default function ResumePage() {
                 </div>
                 <Button className="mt-6" disabled={!['completed', 'partial'].includes(selected.extractionStatus) || !extractionValues(extracted.skills).length} onClick={() => { void generateQuestions(selected); }}>
                   {t('resume.generateQuestions')}
+                </Button>
+                <Button
+                  className="ml-2 mt-6"
+                  variant="secondary"
+                  disabled={!['completed', 'partial'].includes(selected.extractionStatus)}
+                  onClick={() => openInterviewer({
+                    mode: 'interview',
+                    message: 'Practice interview questions based on my resume.',
+                    contextText: [
+                      `Resume: ${selected.originalName}`,
+                      `Skills: ${extractionValues(extracted.skills).join(', ')}`,
+                      `Projects: ${extractionValues(extracted.projects).join('; ')}`,
+                      `Experience: ${extractionValues(extracted.experience).join('; ')}`,
+                      `Education: ${extractionValues(extracted.education).join('; ')}`,
+                    ].join('\n').slice(0, 5000),
+                  })}
+                >
+                  {t('aiInterviewer.practiceResume')}
                 </Button>
               </Card>
             ) : <EmptyState title={t('resume.detailsTitle')} description={t('resume.selectResume')} />}

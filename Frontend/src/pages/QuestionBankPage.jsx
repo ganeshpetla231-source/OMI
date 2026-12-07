@@ -17,9 +17,10 @@ import { useTranslation } from '../context/LanguageContext';
 import { questionsApi } from '../services/api/questionsApi';
 import { normalizeOptions } from '../utils/questionData';
 import { ROUTES } from '../config/routes';
+import { useAIInterviewerLauncher } from '../context/AIInterviewerContext';
 
 const PAGE_SIZE = 8;
-const difficulties = ['beginner', 'intermediate', 'advanced'];
+const difficulties = ['easy', 'medium', 'hard'];
 const languages = ['en', 'te', 'hi'];
 
 function categoryLabel(t, category) {
@@ -46,6 +47,7 @@ function QuestionCard({ question, onView, t }) {
 export default function QuestionBankPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const openInterviewer = useAIInterviewerLauncher();
   const [filters, setFilters] = useState({ category: '', jobRole: '', skill: '', difficulty: '', language: '' });
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -89,8 +91,14 @@ export default function QuestionBankPage() {
   }, [filters, debouncedSearch, page, retryCount]);
 
   const categoryOptions = useMemo(() => normalizeOptions(options.categories.items), [options.categories.items]);
-  const roleOptions = useMemo(() => normalizeOptions(options.roles.items), [options.roles.items]);
-  const skillOptions = useMemo(() => normalizeOptions(options.skills.items), [options.skills.items]);
+  const roleOptions = useMemo(
+    () => normalizeOptions(options.roles.items).map((option) => ({ ...option, value: option.label })),
+    [options.roles.items],
+  );
+  const skillOptions = useMemo(
+    () => normalizeOptions(options.skills.items).map((option) => ({ ...option, value: option.label })),
+    [options.skills.items],
+  );
   const filterOptions = {
     category: [{ value: '', label: t('questionBank.allCategories') }, ...categoryOptions.map((option) => ({
       ...option,
@@ -196,7 +204,7 @@ export default function QuestionBankPage() {
         </div>
       </header>
 
-      <section aria-label={t('questionBank.filters')} className="mt-6 grid gap-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 sm:grid-cols-2 lg:grid-cols-3">
+      <section aria-label={t('questionBank.filters')} className="glass-panel mt-6 grid gap-4 rounded-2xl border p-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="relative">
           <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-muted" />
           <Input
@@ -292,7 +300,54 @@ export default function QuestionBankPage() {
           <ErrorState title={t('questionBank.detailsErrorTitle')} message={questionDetails.error.message} retryLabel={t('common.retry')} onRetry={retryQuestionDetails} />
         ) : questionDetails.item && (
           <div className="space-y-4 text-sm">
-            <p><strong>{t('questionBank.expectedAnswer')}:</strong> {questionDetails.item.expectedAnswer || t('questionBank.notProvided')}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                onClick={() => openInterviewer({
+                  mode: 'doubt',
+                  skill: questionDetails.item.skill,
+                  role: questionDetails.item.jobRole || questionDetails.item.role,
+                  message: 'Explain this interview question and how I should approach it.',
+                  contextText: [
+                    `Question: ${questionDetails.item.text}`,
+                    `Skill: ${questionDetails.item.skill || 'General'}`,
+                    `Role: ${questionDetails.item.jobRole || questionDetails.item.role || 'All roles'}`,
+                    `Sample answer: ${questionDetails.item.sampleAnswer || questionDetails.item.expectedAnswer || ''}`,
+                    `Key points: ${(questionDetails.item.keyPoints || questionDetails.item.evaluationCriteria || []).join('; ')}`,
+                  ].join('\n').slice(0, 5000),
+                })}
+              >
+                {t('aiInterviewer.askQuestion')}
+              </Button>
+              <Button
+                onClick={() => openInterviewer({
+                  mode: 'interview',
+                  skill: questionDetails.item.skill,
+                  role: questionDetails.item.jobRole || questionDetails.item.role,
+                  message: `Practice this question with me: ${questionDetails.item.text}`,
+                  contextText: `Question-bank practice question: ${questionDetails.item.text}`,
+                })}
+              >
+                {t('aiInterviewer.practiceQuestion')}
+              </Button>
+            </div>
+            <p><strong>{t('questionBank.sampleAnswer')}:</strong> {questionDetails.item.sampleAnswer || questionDetails.item.expectedAnswer || t('questionBank.notProvided')}</p>
+            {(questionDetails.item.keyPoints || questionDetails.item.evaluationCriteria)?.length > 0 && (
+              <div>
+                <h3 className="font-semibold">{t('questionBank.keyPoints')}</h3>
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {(questionDetails.item.keyPoints || questionDetails.item.evaluationCriteria).map((point) => <li key={point}>{point}</li>)}
+                </ul>
+              </div>
+            )}
+            {questionDetails.item.followUps?.length > 0 && (
+              <div>
+                <h3 className="font-semibold">{t('questionBank.followUps')}</h3>
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {questionDetails.item.followUps.map((followUp) => <li key={followUp}>{followUp}</li>)}
+                </ul>
+              </div>
+            )}
             <p><strong>{t('questionBank.timeLimit')}:</strong> {t('questionBank.seconds', { seconds: questionDetails.item.timeLimitSeconds || 0 })}</p>
             <div>
               <h3 className="font-semibold">{t('questionBank.keywords')}</h3>

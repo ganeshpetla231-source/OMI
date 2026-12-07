@@ -24,6 +24,10 @@ module.exports = (error, req, res, next) => {
     return sendError(res, 404, "Resource not found", []);
   }
 
+  if (["MongoNetworkError", "MongoServerSelectionError", "MongooseServerSelectionError"].includes(error?.name)) {
+    return sendError(res, 503, "The local database is unavailable. Check that the MongoDB service is running.", []);
+  }
+
   if (error && error.code === 11000) {
     return sendError(res, 409, "Duplicate value", []);
   }

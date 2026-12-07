@@ -58,7 +58,7 @@ Settings fields: `interviewPreferences.{mode,style}`, `offline.{autoSync,keepRec
 | POST | `/questions/generate` | `{ count, category?, difficulty?, language?, jobRole?, skill?, skills?, noteId?, resumeId? }` | `200`, `data: { questions: Question[], sources: counts }` | Bearer |
 | GET | `/questions/:id` | None | `200`, `data: Question` | Public |
 
-Question creation/update fields are `{ text, category, jobRole, skill?, difficulty, language, expectedAnswer, keywords, tags?, evaluationCriteria?, timeLimitSeconds }`. `keywords` must contain 4–8 entries; `timeLimitSeconds` must be 30–3600. Categories are `hr`, `technical`, `general`, `communication`, and `coding`; languages are `en`, `te`, and `hi`.
+Question creation/update fields are `{ text, category, jobRole, skill?, difficulty, language, expectedAnswer, keywords, tags?, evaluationCriteria?, timeLimitSeconds }`. Seeded question responses also expose matching `question`/`text` and `role`/`jobRole` aliases, plus `sampleAnswer`, `keyPoints`, and `followUps` where available. `keywords` must contain 4–8 entries; `timeLimitSeconds` must be 30–3600. Categories are `hr`, `technical`, `general`, `communication`, and `coding`; languages are `en`, `te`, and `hi`.
 
 ## Admin questions
 

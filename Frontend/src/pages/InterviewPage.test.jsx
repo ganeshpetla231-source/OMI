@@ -180,6 +180,42 @@ describe('InterviewPage', () => {
     }));
   });
 
+  it('prevents duplicate submissions while waiting for the next question', async () => {
+    const interview = makeInterview({
+      questions: [{ questionId: 'question-1', text: 'Describe a challenge you solved.', timeLimitSeconds: 30 }],
+      questionCount: 1,
+    });
+    let resolveNextQuestion;
+    interviewsApi.get.mockResolvedValue(interview);
+    interviewsApi.nextQuestion.mockImplementation(() => new Promise((resolve) => {
+      resolveNextQuestion = resolve;
+    }));
+
+    renderInterview({ interview, state: { interview, enterInterview: true } });
+    fireEvent.change(await screen.findByLabelText('Your answer'), { target: { value: 'I made a plan.' } });
+    const submitButton = screen.getByRole('button', { name: 'Submit & next' });
+    fireEvent.click(submitButton);
+
+    await waitFor(() => expect(interviewsApi.nextQuestion).toHaveBeenCalledOnce());
+    expect(await screen.findByText(/local model is preparing the next question/i)).toBeInTheDocument();
+    expect(submitButton).toBeDisabled();
+    fireEvent.click(submitButton);
+    expect(interviewsApi.nextQuestion).toHaveBeenCalledOnce();
+
+    resolveNextQuestion({
+      ...interview,
+      questions: [...interview.questions, {
+        questionId: 'generated-2',
+        text: 'Generated question 2',
+        skill: 'Problem solving',
+        keywords: ['plan'],
+        timeLimitSeconds: 30,
+      }],
+      currentIndex: 1,
+    });
+    expect(await screen.findByText('Generated question 2')).toBeInTheDocument();
+  });
+
   it('disables skip and hides hints and previous navigation for strict interviews', async () => {
     const interview = makeInterview({ style: 'strict', practiceType: 'practice' });
     renderInterview({ interview, state: { interview, enterInterview: true } });

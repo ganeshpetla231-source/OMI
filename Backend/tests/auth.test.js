@@ -21,7 +21,12 @@ beforeEach(async () => {
 });
 
 describe("Phase 1 authentication", () => {
-  test.each(["http://localhost:5173", "http://localhost:5174"])(
+  test.each([
+    "http://localhost:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:5174"
+  ])(
     "CORS preflight allows bearer requests from %s",
     async (origin) => {
       const response = await request(app)
@@ -36,7 +41,12 @@ describe("Phase 1 authentication", () => {
     }
   );
 
-  test.each(["http://localhost:5173", "http://localhost:5174"])(
+  test.each([
+    "http://localhost:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:5174"
+  ])(
     "login and bearer authentication work from %s",
     async (origin) => {
       const email = `cors-${origin.endsWith("5173") ? "5173" : "5174"}@example.com`;
@@ -62,6 +72,16 @@ describe("Phase 1 authentication", () => {
       expect(profile.body.data.email).toBe(email);
     }
   );
+
+  test("disallowed origins receive an explicit CORS error instead of a generic 500", async () => {
+    const response = await request(app)
+      .post("/api/auth/register")
+      .set("Origin", "https://example.invalid")
+      .send({ name: "Blocked User", email: "blocked@example.com", password: "Password1" });
+
+    expect(response.status).toBe(403);
+    expect(response.body.message).toBe("Origin not allowed by CORS");
+  });
 
   test("register success and role cannot be injected", async () => {
     const response = await request(app).post("/api/auth/register").send({

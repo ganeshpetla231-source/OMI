@@ -227,7 +227,7 @@ export function RecommendationCard({ resource, onRetry, onPractice }) {
       {recommendations.length ? (
         <ul className="mt-4 space-y-4">
           {recommendations.slice(0, 3).map((recommendation, index) => (
-            <li key={recommendation.id || index} className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800">
+            <li key={recommendation.id || index} className="rounded-xl bg-white/40 p-4 backdrop-blur-md dark:bg-white/5">
               <h3 className="font-semibold">{recommendation.title || recommendation.skill || t('dashboard.practiceSuggestion')}</h3>
               <p className="mt-1 text-sm text-muted dark:text-muted-dark">
                 {recommendation.reason

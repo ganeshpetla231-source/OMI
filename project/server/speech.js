@@ -74,6 +74,28 @@ async function requireAsset(filePath, label, errorCode) {
   }
 }
 
+function whisperLanguage(value) {
+  if (value === undefined || value === null) return 'auto';
+  if (typeof value !== 'string') {
+    throw new AppError(400, 'INVALID_SPEECH_LANGUAGE', 'Choose a supported language code or auto-detect.');
+  }
+  const language = value.trim().toLowerCase();
+  if (!language || language === 'auto') return 'auto';
+  const languageNames = { english: 'en', hindi: 'hi', telugu: 'te' };
+  if (languageNames[language]) return languageNames[language];
+  const match = language.match(/^([a-z]{2,3})(?:-[a-z]{2,8})?$/u);
+  if (match) return match[1];
+  throw new AppError(400, 'INVALID_SPEECH_LANGUAGE', 'Choose a supported language code or auto-detect.');
+}
+
+function whisperPrompt(value) {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') {
+    throw new AppError(400, 'INVALID_SPEECH_PROMPT', 'The transcription context must be text.');
+  }
+  return value.replace(/[\u0000-\u001f\u007f]/gu, ' ').trim().slice(0, 500);
+}
+
 export function createSpeechService({
   whisperExecutable = config.whisperExecutable,
   whisperModel = config.whisperModel,
@@ -105,22 +127,25 @@ export function createSpeechService({
       };
     },
 
-    async transcribe(audioPath) {
+    async transcribe(audioPath, { language = 'auto', prompt = '' } = {}) {
       await Promise.all([
         requireAsset(whisperExecutable, 'Whisper executable', 'WHISPER_NOT_INSTALLED'),
         requireAsset(whisperModel, 'Whisper speech model', 'WHISPER_MODEL_MISSING'),
         requireAsset(audioPath, 'recorded audio', 'AUDIO_FILE_MISSING')
       ]);
-      const { stdout } = await runCommand(whisperExecutable, [
+      const args = [
         '--model', whisperModel,
         '--file', audioPath,
-        '--language', 'auto',
+        '--language', whisperLanguage(language),
         '--no-timestamps',
         '--no-prints',
         '--threads', '4',
         '--no-gpu'
-      ], {
-        timeoutMs: 180000,
+      ];
+      const initialPrompt = whisperPrompt(prompt);
+      if (initialPrompt) args.push('--prompt', initialPrompt);
+      const { stdout } = await runCommand(whisperExecutable, args, {
+        timeoutMs: 7200000,
         errorCode: 'TRANSCRIPTION_FAILED',
         label: 'Whisper transcription'
       });

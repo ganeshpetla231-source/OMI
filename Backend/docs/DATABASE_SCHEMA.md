@@ -28,7 +28,7 @@ Fields: unique lowercase `key`, `label`, `jobRoles[]`.
 
 ## Question
 
-Fields: `seedKey`, question text, category, role, skill, difficulty, language, expected answer, keywords, tags, evaluation criteria, time limit, source, active flag, timestamps.
+Fields: `seedKey`, `text` (with the matching `question` alias), category, `jobRole` (with the matching `role` alias), skill, difficulty, language, `expectedAnswer`/`sampleAnswer`, keywords, tags, `evaluationCriteria`/`keyPoints`, follow-ups, time limit, source, active flag, timestamps.
 
 Indexes: category/role/skill/difficulty/language/active compound; text index; seed key index.
 

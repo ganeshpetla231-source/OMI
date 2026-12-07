@@ -10,8 +10,10 @@ const Question = require("../models/Question");
 const categories = require("./data/categories.json");
 const roles = require("./data/roles.json");
 const skills = require("./data/skills.json");
-const baseQuestions = require("./data/questions.json");
-const languageQuestions = require("./data/languages.json");
+const legacyBaseQuestions = require("./data/questions.json");
+const legacyLanguageQuestions = require("./data/languages.json");
+const questionBank = require("../../Frontend/src/assets/seed/questions.bank.en.json");
+const localizedQuestionBank = require("../../Frontend/src/assets/seed/questions.localized.json");
 
 async function seedData() {
   await Category.bulkWrite(categories.map((item) => ({
@@ -24,52 +26,20 @@ async function seedData() {
     updateOne: { filter: { key: item.key }, update: { $set: item }, upsert: true }
   })));
 
-  const generated = [];
-  const difficulties = ["easy", "medium", "hard"];
+  const legacySeedKeys = legacyBaseQuestions.flatMap((base) => roles.flatMap((role) => (
+    Array.from({ length: 4 }, (_, variant) => `${base.key}-${role.key}-${variant}`)
+  )))
+    .concat(roles.flatMap((role) => (
+      Array.from({ length: 4 }, (_, variant) => `technical-api-idempotency-${role.key}-${variant}`)
+    )))
+    .concat(legacyLanguageQuestions.map((item, index) => `${item.language}-question-${index + 1}`));
+  await Question.deleteMany({ source: "seed", seedKey: { $in: legacySeedKeys } });
 
-  for (const base of baseQuestions) {
-    roles.forEach((role, roleIndex) => {
-      for (let variant = 0; variant < 4; variant += 1) {
-        const difficulty = difficulties[(roleIndex + variant) % difficulties.length];
-        const seedKey = `${base.key}-${role.key}-${variant}`;
-        generated.push({
-          seedKey,
-          text: `${base.text} Consider this for the ${role.label} role.`,
-          category: base.category,
-          jobRole: role.label,
-          skill: base.skill,
-          difficulty,
-          language: base.language,
-          expectedAnswer: base.expectedAnswer,
-          keywords: base.keywords,
-          tags: base.tags,
-          evaluationCriteria: base.evaluationCriteria,
-          timeLimitSeconds: base.timeLimitSeconds,
-          source: "seed",
-          isActive: true
-        });
-      }
-    });
-  }
-
-  languageQuestions.forEach((item, index) => {
-    generated.push({
-      seedKey: `${item.language}-question-${index + 1}`,
-      text: item.text,
-      category: item.category,
-      jobRole: "General/Fresher",
-      skill: item.skill,
-      difficulty: item.difficulty,
-      language: item.language,
-      expectedAnswer: item.expectedAnswer,
-      keywords: item.keywords,
-      tags: [item.category, item.language],
-      evaluationCriteria: ["Clear explanation", "Relevant example", "Structured answer"],
-      timeLimitSeconds: 150,
-      source: "seed",
-      isActive: true
-    });
-  });
+  const generated = [...questionBank, ...localizedQuestionBank].map((item) => ({
+    ...item,
+    seedKey: item.id,
+    source: "seed"
+  }));
 
   await Question.bulkWrite(generated.map((item) => ({
     updateOne: {

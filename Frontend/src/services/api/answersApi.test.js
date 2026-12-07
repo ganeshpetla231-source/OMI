@@ -98,7 +98,6 @@ describe('answersApi', () => {
     expect(enqueueSyncOperation).not.toHaveBeenCalled();
   });
 
-<<<<<<< HEAD
   it('keeps the backend answer ID when caching a successful submission', async () => {
     apiClient.post.mockResolvedValue({
       data: { answer: { id: 'server-answer-1', questionIndex: 0, answerText: 'A complete answer' } },
@@ -119,7 +118,7 @@ describe('answersApi', () => {
     apiClient.get.mockResolvedValue({ data: { answer: { id: 'server-answer-1', questionIndex: 0 } } });
 
     await expect(answersApi.get('remote-1', 'server-answer-1')).resolves.toMatchObject({
-      answer: { id: 'server-answer-1', serverId: 'server-answer-1' },
+      answer: { id: 'remote-1-answer-0', serverId: 'server-answer-1' },
       offline: false,
     });
     expect(apiClient.get).toHaveBeenCalledWith('/answers/server-answer-1');
@@ -135,7 +134,23 @@ describe('answersApi', () => {
     apiClient.post.mockResolvedValue({
       data: {
         answer: { id: 'server-answer-1', questionIndex: 0, answerText: 'Revised answer', evaluation: { score: 80 } },
-=======
+        previous: { evaluation: { score: 40 } },
+      },
+    });
+
+    await expect(answersApi.retry('remote-1', 'remote-1-answer-0', {
+      questionIndex: 0,
+      answerText: 'Revised answer',
+    })).resolves.toMatchObject({
+      answer: { id: 'remote-1-answer-0', serverId: 'server-answer-1', evaluation: { score: 80 } },
+      previousEvaluation: { score: 40 },
+      offline: false,
+    });
+    expect(apiClient.post).toHaveBeenCalledWith('/answers/server-answer-1/retry', {
+      answerText: 'Revised answer',
+    });
+  });
+
   it('retries through the contract answer route and sends only answer fields', async () => {
     getLocalAnswer.mockResolvedValue({
       id: 'remote-1-answer-0',
@@ -146,25 +161,10 @@ describe('answersApi', () => {
     apiClient.post.mockResolvedValue({
       data: {
         answer: { id: 'answer-retry-id', questionIndex: 0, answerText: 'A better answer' },
->>>>>>> origin/feature/balakrishna
         previous: { evaluation: { score: 40 } },
       },
     });
 
-<<<<<<< HEAD
-    await expect(answersApi.retry('remote-1', 'remote-1-answer-0', {
-      questionIndex: 0,
-      answerText: 'Revised answer',
-    })).resolves.toMatchObject({
-      answer: { id: 'remote-1-answer-0', serverId: 'server-answer-1', evaluation: { score: 80 } },
-      previousEvaluation: { score: 40 },
-      offline: false,
-    });
-    expect(apiClient.post).toHaveBeenCalledWith('/answers/server-answer-1/retry', {
-      questionIndex: 0,
-      answerText: 'Revised answer',
-    });
-=======
     const result = await answersApi.retry('remote-1', 'remote-1-answer-0', {
       questionId: 'question-1',
       questionIndex: 0,
@@ -188,6 +188,5 @@ describe('answersApi', () => {
     await answersApi.evaluate('remote-1');
 
     expect(apiClient.post).toHaveBeenCalledWith('/interviews/remote-1/evaluate');
->>>>>>> origin/feature/balakrishna
   });
 });

@@ -33,7 +33,7 @@ Start an interview with a topic, difficulty, and optional PDF. Questions are gen
 
 ## Local voice
 
-Use **Hear question** to play a question with the configured local Piper voice. Record an answer in clips up to 30 seconds; pause/resume a clip or add multiple clips, then edit the locally transcribed text before submitting. The browser converts each clip to WAV and the local Whisper.cpp model transcribes it; the Web Speech API and cloud services are not used. Grant microphone permission to the local app when the browser asks. Text entry remains available as a fallback. **Skip question** records the skipped question and asks a distinct next question.
+Use **Hear question** to play a question with the configured local Piper voice. Record an answer in clips up to 30 seconds; pause/resume a clip or add multiple clips, then edit the locally transcribed text before submitting. The browser converts each clip to WAV and the local Whisper.cpp model transcribes it using the selected language; the Web Speech API and cloud services are not used. Grant microphone permission to the local app when the browser asks. Text entry remains available as a fallback. **Skip question** records the skipped question and asks a distinct next question.
 
 ## Verify offline operation
 
@@ -58,15 +58,19 @@ python -m unittest discover -s training/tests -t . -v
 
 `download.py` prints each dataset's Hub license, skips a source without a declared license, and never overwrites an existing raw file. `software` has no declared license and is skipped by default; only download it after reviewing and explicitly approving it with `python training/download.py --approve-unlicensed`. Inspect and update `training/sources.json` if the upstream license or column names change. Raw files live in `data/raw/`; prepared deterministic 90/5/5 splits are written to the ignored `data/processed/` directory. Add optional, reviewed examples to `data/mine.jsonl` using the same three-message system/user/assistant structure.
 
-To fine-tune, copy the processed train and validation JSONL files to Google Drive, open `training/train.ipynb` in Colab with a T4 runtime, and update `DATA_DIR` if needed. The notebook uses Unsloth LoRA on the 4-bit Qwen3 4B model, validates during training, saves checkpoints, and stops when validation loss rises. Colab requires internet for package/model downloads and is only the training workflow; the app remains local.
+To fine-tune the interview dataset, upload `data/raw/interview.jsonl` to `MyDrive/omi/data/raw/interview.jsonl`, then open `training/train.ipynb` in Colab with a Tesla T4 runtime. The notebook validates the JSONL, removes exact duplicate question/answer pairs, and creates fixed-seed 90/5/5 splits (6,818 unique pairs expected). It trains the Qwen3-4B Thinking 2507 base with Unsloth 4-bit QLoRA, rank 16, and a 2,048-token context. Training defaults to one epoch; set `NUM_TRAIN_EPOCHS` to 2 before starting if desired.
 
-The notebook exports a Q4_K_M GGUF and writes a Modelfile. Copy the export to the local computer and run:
+Checkpoints, including optimizer state, are saved to Drive every 200 steps and the notebook resumes from the newest checkpoint when rerun with the same settings. It also saves `trainer_state.json`, training logs, a loss curve, the adapter, full-test-split base/fine-tuned loss metrics, and ten side-by-side generated test examples. Because the source repeats question wording with different answers, the splits are disjoint by exact question/answer pair; the notebook reports any question-text overlap. PASS/FAIL checks and dataset/model metadata are recorded in the Drive run manifest. Colab requires internet for package and base-model downloads; the exported model can run locally in Ollama without internet.
+
+At the end, the notebook exports a merged Q4_K_M GGUF and a Modelfile into a run-specific Drive `ollama/` folder. Download both files into the same local folder and run:
 
 ```powershell
-ollama create omi-qwen3-interview:finetuned -f Modelfile
+ollama create omi-qwen3-interview-finetuned -f Modelfile
 ```
 
-Then set `OLLAMA_CHAT_MODEL=omi-qwen3-interview:finetuned` in `.env` and restart the app. The embedding model remains `nomic-embed-text`.
+To use it for the AI Interviewer, set `INTERVIEWER_MODEL=omi-qwen3-interview-finetuned` in `.env` and restart the app. Set `OLLAMA_CHAT_MODEL` to the same name as well if the rest of the app should use the fine-tuned model. The embedding model remains `nomic-embed-text`.
+
+The AI Interviewer prepares the browser's selected local model in the background when the feature opens and keeps it warm for 30 minutes. This avoids switching models just because a cold model missed the initial response timeout. Regular teaching topics skip interview-question retrieval so they do not pay for unrelated embedding work.
 
 To compare the configured base and fine-tuned Ollama models against 30 held-out examples:
 

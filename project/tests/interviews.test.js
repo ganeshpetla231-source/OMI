@@ -377,6 +377,59 @@ test('question generation retries when the model returns multiple questions', as
   assert.equal(question, 'How do you prevent duplicate requests?');
 });
 
+test('active-listening follow-ups use the previous answer and supplied story', async () => {
+  let prompt = '';
+  const question = await generateQuestion({
+    chat: async (messages) => {
+      prompt = messages[1].content;
+      return JSON.stringify({ question: "Which detail changed the team's plan?" });
+    }
+  }, {
+    topic: 'Active listening',
+    difficulty: 'beginner',
+    language: 'en',
+    activityType: 'active-listening',
+    sourceText: 'A team changed its plan after a customer reported a delay.',
+    previousAnswer: 'The customer had reported that the delivery was late.',
+    askedQuestions: ['What did the customer report?'],
+  });
+
+  assert.equal(question, "Which detail changed the team's plan?");
+  assert.match(prompt, /The customer had reported that the delivery was late/u);
+  assert.match(prompt, /A team changed its plan/u);
+});
+
+test('question generation checks semantic duplicates across the full supplied session history', async () => {
+  let calls = 0;
+  const firstQuestion = 'How do you make a remote team feel included?';
+  const askedQuestions = [
+    firstQuestion,
+    ...Array.from({ length: 12 }, (_, index) => `How do you communicate update ${index + 1}?`)
+  ];
+  const question = await generateQuestion({
+    chat: async () => {
+      calls += 1;
+      return JSON.stringify({
+        question: calls === 1
+          ? 'What helps remote colleagues feel included in the team?'
+          : 'How do you explain a decision to a new teammate?'
+      });
+    },
+    embed: async (texts) => texts.map((text) => {
+      if (text === firstQuestion || text.includes('remote colleagues feel included')) return [1, 0];
+      if (text.includes('How do you explain a decision')) return [0, 1];
+      return [0, 0];
+    })
+  }, {
+    topic: 'Communication',
+    difficulty: 'beginner',
+    askedQuestions,
+  });
+
+  assert.equal(calls, 2);
+  assert.equal(question, 'How do you explain a decision to a new teammate?');
+});
+
 test('question generation retries with a distinct aspect when the model repeats a question', async () => {
   let calls = 0;
   const prompt = [];

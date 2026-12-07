@@ -112,11 +112,13 @@ function InterviewSession() {
   });
   const [hint, setHint] = useState('');
   const [finishConfirmation, setFinishConfirmation] = useState(false);
+  const [advanceAction, setAdvanceAction] = useState(null);
   const [speechReady, setSpeechReady] = useState(false);
   const [microphoneError, setMicrophoneError] = useState(null);
   const [showMicrophoneHelp, setShowMicrophoneHelp] = useState(false);
   const [starFields, setStarFields] = useState(() => parseStarAnswer(currentAnswer?.answerText));
   const textareaRef = useRef(null);
+  const advanceInFlight = useRef(false);
 
   const active = interview?.status === 'in_progress' || interview?.status === 'paused';
   const shouldBlockNavigation = useCallback(({ currentLocation, nextLocation }) => (
@@ -262,16 +264,28 @@ function InterviewSession() {
     setSpeechReady(Boolean(spoken));
   };
 
-  const submitAndNext = async () => {
+  const runAdvance = async (action, operation) => {
+    if (advanceInFlight.current) return;
+    advanceInFlight.current = true;
+    setAdvanceAction(action);
+    try {
+      await operation();
+    } finally {
+      advanceInFlight.current = false;
+      setAdvanceAction(null);
+    }
+  };
+
+  const submitAndNext = () => runAdvance('submit', async () => {
     const voicePayload = interview?.mode === 'voice' ? await voiceAnswer() : {};
     await submitAnswer(voicePayload);
     await next();
-  };
+  });
 
-  const skipCurrent = async () => {
+  const skipCurrent = () => runAdvance('skip', async () => {
     const voicePayload = interview?.mode === 'voice' ? await voiceAnswer() : {};
     await skip(voicePayload);
-  };
+  });
 
   const confirmFinish = async () => {
     const voicePayload = interview?.mode === 'voice' && answerText ? await voiceAnswer() : undefined;
@@ -322,7 +336,7 @@ function InterviewSession() {
           <p className="text-sm font-semibold text-primary">{t('interview.completeEyebrow')}</p>
           <h1 className="mt-1 text-3xl font-bold">{t('interview.completeTitle')}</h1>
           <p className="mt-2 text-muted dark:text-muted-dark">{t('interview.completeDescription')}</p>
-          <dl className="mt-6 grid gap-4 rounded-xl bg-slate-50 p-4 sm:grid-cols-3 dark:bg-slate-800">
+          <dl className="mt-6 grid gap-4 rounded-xl bg-white/40 p-4 backdrop-blur-md sm:grid-cols-3 dark:bg-white/5">
             <div><dt className="text-sm text-muted dark:text-muted-dark">{t('interview.totalScore')}</dt><dd className="text-2xl font-bold">{interview.totalScore == null ? t('interview.notScored') : `${interview.totalScore}%`}</dd></div>
             <div><dt className="text-sm text-muted dark:text-muted-dark">{t('interview.answered')}</dt><dd className="text-2xl font-bold">{answeredCount}</dd></div>
             <div><dt className="text-sm text-muted dark:text-muted-dark">{t('interview.skipped')}</dt><dd className="text-2xl font-bold">{skippedCount}</dd></div>
@@ -400,11 +414,11 @@ function InterviewSession() {
   const timerControls = (
     <>
       {interview.status === 'in_progress' && (
-        <Button variant="secondary" onClick={() => { void pauseInterview().catch(() => undefined); }}>
+        <Button variant="secondary" disabled={Boolean(advanceAction)} onClick={() => { void pauseInterview().catch(() => undefined); }}>
           <Pause aria-hidden="true" className="h-4 w-4" />{t('interview.pause')}
         </Button>
       )}
-      <Button variant="ghost" onClick={() => setFinishConfirmation(true)}>{t('interview.finish')}</Button>
+      <Button variant="ghost" disabled={Boolean(advanceAction)} onClick={() => setFinishConfirmation(true)}>{t('interview.finish')}</Button>
     </>
   );
 
@@ -427,6 +441,11 @@ function InterviewSession() {
 
       {storageError && <p role="alert" className="mb-4 rounded-lg bg-warning-light p-3 text-sm">{t('interview.storageError')} {storageError.message}</p>}
       {actionError && <p role="alert" className="mb-4 rounded-lg bg-danger-light p-3 text-sm text-danger">{actionError.message}</p>}
+      {advanceAction && (
+        <p role="status" className="mb-4 text-sm text-muted dark:text-muted-dark">
+          {t(advanceAction === 'submit' ? 'interview.generatingNextQuestion' : 'interview.savingProgress')}
+        </p>
+      )}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <p className="font-medium">{t('interview.questionCounter', { number: currentIndex + 1 })}</p>
         <div className="flex items-center gap-3 text-sm">
@@ -470,10 +489,11 @@ function InterviewSession() {
           )}
 
           {isVoice && (
-            <section aria-label={t('interview.voiceControls')} className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800">
+            <section aria-label={t('interview.voiceControls')} className="glass-panel mt-5 rounded-xl border p-4">
               <div className="flex flex-wrap gap-3">
                 <Button
-                  disabled={!speechRecognition.supported
+                  disabled={Boolean(advanceAction)
+                    || !speechRecognition.supported
                     || !speechReady
                     || speechSynthesis.speaking
                     || interview.status !== 'in_progress'
@@ -489,13 +509,13 @@ function InterviewSession() {
                     : <Mic aria-hidden="true" className="h-4 w-4" />}
                   {t(speechRecognition.listening ? 'interview.stopRecording' : 'interview.startRecording')}
                 </Button>
-                <Button variant="secondary" disabled={!answerText && !speechRecognition.transcript} onClick={retryRecording}>
+                <Button variant="secondary" disabled={Boolean(advanceAction) || (!answerText && !speechRecognition.transcript)} onClick={retryRecording}>
                   <RotateCcw aria-hidden="true" className="h-4 w-4" />{t('interview.retryRecording')}
                 </Button>
-                <Button variant="secondary" disabled={speechSynthesis.speaking} onClick={() => { void repeatQuestion(); }}>
+                <Button variant="secondary" disabled={Boolean(advanceAction) || speechSynthesis.speaking} onClick={() => { void repeatQuestion(); }}>
                   <Volume2 aria-hidden="true" className="h-4 w-4" />{t('interview.repeatQuestion')}
                 </Button>
-                <Button variant="ghost" onClick={() => setShowMicrophoneHelp(true)}>{t('interview.microphoneHelpButton')}</Button>
+                <Button variant="ghost" disabled={Boolean(advanceAction)} onClick={() => setShowMicrophoneHelp(true)}>{t('interview.microphoneHelpButton')}</Button>
               </div>
               <p className="mt-3 text-sm text-muted dark:text-muted-dark">
                 {t(speechRecognition.listening
@@ -549,6 +569,7 @@ function InterviewSession() {
                       label={t(`practice.starFields.${field}`)}
                       value={starFields[field]}
                       maxLength={1250}
+                      disabled={Boolean(advanceAction)}
                       onChange={(event) => updateStarField(field, event.target.value)}
                     />
                   ))}
@@ -560,6 +581,7 @@ function InterviewSession() {
                 label={t('interview.answerLabel')}
                 value={answerText}
                 maxLength={5000}
+                disabled={Boolean(advanceAction)}
                 onChange={(event) => setAnswerText(event.target.value, isVoice
                   ? { source: 'text', voiceMetrics: null }
                   : undefined)}
@@ -568,7 +590,7 @@ function InterviewSession() {
               />
             )}
             {interview.practiceDrill === 'filler' && (
-              <p role="status" className="mt-3 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800">
+              <p role="status" className="mt-3 rounded-lg bg-white/40 p-3 text-sm backdrop-blur-md dark:bg-white/5">
                 {t('practice.fillerCount', { count: fillerCount })}
               </p>
             )}
@@ -576,7 +598,7 @@ function InterviewSession() {
               className="mt-2"
               size="sm"
               variant="ghost"
-              disabled={!answerText}
+              disabled={Boolean(advanceAction) || !answerText}
               onClick={() => {
                 if (interview.practiceDrill === 'star') {
                   const emptyFields = Object.fromEntries(STAR_FIELD_ORDER.map((field) => [field, '']));
@@ -594,16 +616,16 @@ function InterviewSession() {
           <div className="mt-6 flex flex-wrap justify-between gap-3 border-t border-slate-200 pt-5 dark:border-slate-700">
             <div className="flex flex-wrap gap-2">
               {isPractice && !isStrict && (
-                <Button variant="secondary" disabled={currentIndex === 0} onClick={() => { void previous(); }}>
+                <Button variant="secondary" disabled={Boolean(advanceAction) || currentIndex === 0} onClick={() => { void previous(); }}>
                   <ArrowLeft aria-hidden="true" className="h-4 w-4" />{t('interview.previous')}
                 </Button>
               )}
-              <Button variant="secondary" disabled={isStrict} onClick={() => { void skipCurrent().catch(() => undefined); }}>
+              <Button variant="secondary" disabled={Boolean(advanceAction) || isStrict} onClick={() => { void skipCurrent().catch(() => undefined); }}>
                 <SkipForward aria-hidden="true" className="h-4 w-4" />{t('interview.skip')}
               </Button>
             </div>
-            <Button disabled={interview.status !== 'in_progress'} onClick={() => { void submitAndNext().catch(() => undefined); }}>
-              <Send aria-hidden="true" className="h-4 w-4" />{t('interview.submitAndNext')}
+            <Button disabled={interview.status !== 'in_progress' || Boolean(advanceAction)} onClick={() => { void submitAndNext().catch(() => undefined); }}>
+              <Send aria-hidden="true" className="h-4 w-4" />{t(advanceAction === 'submit' ? 'interview.working' : 'interview.submitAndNext')}
             </Button>
           </div>
           {interview.style === 'friendly' && <p className="mt-4 text-sm text-success">{t('interview.encouragement')}</p>}

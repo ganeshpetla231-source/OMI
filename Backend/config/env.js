@@ -2,7 +2,12 @@ require("dotenv").config();
 
 const isTest = process.env.NODE_ENV === "test";
 const required = ["JWT_SECRET", "MONGODB_URI"];
-const defaultClientUrls = ["http://localhost:5173", "http://localhost:5174"];
+const defaultClientUrls = [
+  "http://localhost:5173",
+  "http://localhost:5174",
+  "http://127.0.0.1:5173",
+  "http://127.0.0.1:5174"
+];
 
 function validateLocalMongoUri(uri) {
   if (!uri.startsWith("mongodb://")) {

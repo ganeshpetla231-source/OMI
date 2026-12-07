@@ -52,6 +52,40 @@ test('ordinary streamed content without thinking markers is preserved', async ()
 
   assert.equal(tokens.join(''), 'A normal answer.');
   assert.deepEqual(requestBody.options, { num_predict: 512 });
+  assert.equal(requestBody.keep_alive, '30m');
+  assert.equal(requestBody.think, false);
+});
+
+test('structured streaming emits only the decoded answer field', async () => {
+  let requestBody;
+  const fetchImpl = async (url, options) => {
+    if (url.endsWith('/api/tags')) {
+      return new Response(JSON.stringify({ models: [{ name: 'qwen3:4b' }] }));
+    }
+    requestBody = JSON.parse(options.body);
+    return responseForChunks([
+      { message: { content: '{"ans' } },
+      { message: { content: 'wer":"A clean \\"final\\" answer.\\nUse this.' } },
+      { message: { content: '"}' }, done: true }
+    ]);
+  };
+  const client = createOllamaClient({ baseUrl: 'http://127.0.0.1:11434', fetchImpl });
+  const tokens = [];
+  const format = {
+    type: 'object',
+    properties: { answer: { type: 'string' } },
+    required: ['answer'],
+    additionalProperties: false
+  };
+
+  await client.streamChat([{ role: 'user', content: 'Question?' }], (token) => tokens.push(token), {
+    format,
+    jsonField: 'answer'
+  });
+
+  assert.equal(tokens.join(''), 'A clean "final" answer.\nUse this.');
+  assert.deepEqual(requestBody.format, format);
+  assert.equal(requestBody.think, false);
 });
 
 test('non-streamed chat returns only content after the Qwen reasoning marker', async () => {

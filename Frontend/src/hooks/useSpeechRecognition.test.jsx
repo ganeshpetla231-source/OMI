@@ -4,46 +4,55 @@ import { mapSpeechRecognitionError, useSpeechRecognition } from './useSpeechReco
 
 const { transcribeRecordedAudio } = vi.hoisted(() => ({ transcribeRecordedAudio: vi.fn() }));
 vi.mock('../services/localSpeechApi', () => ({ transcribeRecordedAudio }));
-vi.mock('../utils/recordedAudio', () => ({
-  convertRecordedAudioToWav: vi.fn(async (blob) => blob),
-}));
 
-let recorderInstance;
+let processorInstance;
 let mediaDevicesDescriptor;
 let onlineDescriptor;
 
-class MockMediaRecorder {
-  static isTypeSupported = vi.fn(() => true);
+function createAudioNode() {
+  return {
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    gain: { value: 1 },
+    onaudioprocess: null,
+  };
+}
 
-  constructor(stream, options) {
-    recorderInstance = this;
-    this.stream = stream;
-    this.mimeType = options?.mimeType || 'audio/webm';
-    this.state = 'inactive';
+class MockAudioContext {
+  constructor() {
+    this.sampleRate = 48000;
+    this.state = 'running';
+    this.destination = createAudioNode();
   }
 
-  start() {
-    this.state = 'recording';
+  resume = vi.fn(async () => {});
+
+  createMediaStreamSource() {
+    return createAudioNode();
   }
 
-  stop() {
-    this.state = 'inactive';
-    this.ondataavailable?.({ data: new Blob(['mock audio'], { type: this.mimeType }) });
-    this.onstop?.();
+  createScriptProcessor() {
+    processorInstance = createAudioNode();
+    return processorInstance;
   }
+
+  createGain = vi.fn(() => createAudioNode());
+
+  close = vi.fn(async () => {
+    this.state = 'closed';
+  });
 }
 
 describe('useSpeechRecognition', () => {
   beforeEach(() => {
-    recorderInstance = null;
+    processorInstance = null;
     mediaDevicesDescriptor = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
     onlineDescriptor = Object.getOwnPropertyDescriptor(navigator, 'onLine');
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })) },
     });
-    vi.stubGlobal('MediaRecorder', MockMediaRecorder);
-    vi.stubGlobal('AudioContext', function AudioContext() {});
+    vi.stubGlobal('AudioContext', MockAudioContext);
     transcribeRecordedAudio.mockResolvedValue('Hello there');
   });
 
@@ -56,18 +65,43 @@ describe('useSpeechRecognition', () => {
     vi.clearAllMocks();
   });
 
-  it('records locally and waits for Whisper before returning the final transcript', async () => {
-    const { result } = renderHook(() => useSpeechRecognition());
+  it('captures PCM as WAV and waits for local transcription before returning the transcript', async () => {
+    const transcriptionContext = 'JavaScript, array methods, for loop, programming code';
+    const { result } = renderHook(() => useSpeechRecognition({
+      language: 'en-IN',
+      prompt: transcriptionContext,
+    }));
     let started;
     await act(async () => { started = await result.current.start(); });
 
     expect(started).toBe(true);
-    expect(recorderInstance.state).toBe('recording');
     expect(result.current.listening).toBe(true);
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({
+      audio: {
+        echoCancellation: { ideal: true },
+        noiseSuppression: { ideal: true },
+        autoGainControl: { ideal: true },
+      },
+    });
+
+    const samples = new Float32Array(48_000).fill(0.25);
+    await act(async () => {
+      processorInstance.onaudioprocess({
+        inputBuffer: { getChannelData: vi.fn(() => samples) },
+        outputBuffer: { getChannelData: vi.fn(() => new Float32Array(samples.length)) },
+      });
+    });
 
     let stopped;
     await act(async () => { stopped = await result.current.stop(); });
     expect(transcribeRecordedAudio).toHaveBeenCalledOnce();
+    const wav = transcribeRecordedAudio.mock.calls[0][0];
+    expect(transcribeRecordedAudio).toHaveBeenCalledWith(wav, {
+      language: 'en-IN',
+      prompt: transcriptionContext,
+    });
+    expect(wav.type).toBe('audio/wav');
+    expect(wav.size).toBe(44 + 16_000 * 2);
     expect(stopped.transcript).toBe('Hello there');
     expect(stopped.voiceMetrics.wordCount).toBe(2);
     expect(result.current.listening).toBe(false);
@@ -96,5 +130,24 @@ describe('useSpeechRecognition', () => {
     expect(started).toBe(false);
     expect(result.current.error).toBe('notAllowed');
     expect(result.current.errorMessage).toBe('Microphone permission denied.');
+  });
+
+  it('automatically stops after speech and sends the locally transcribed result to its callback', async () => {
+    const onAutoStop = vi.fn();
+    const { result } = renderHook(() => useSpeechRecognition({ autoStopOnSilence: true, onAutoStop }));
+    await act(async () => { await result.current.start(); });
+
+    const speech = new Float32Array(4096).fill(0.25);
+    const silence = new Float32Array(4096);
+    const processAudio = (samples) => processorInstance.onaudioprocess({
+      inputBuffer: { getChannelData: vi.fn(() => samples) },
+      outputBuffer: { getChannelData: vi.fn(() => new Float32Array(samples.length)) },
+    });
+    act(() => processAudio(speech));
+    act(() => processAudio(silence));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1_600)); });
+
+    expect(result.current.listening).toBe(false);
+    expect(onAutoStop).toHaveBeenCalledWith(expect.objectContaining({ transcript: 'Hello there' }));
   });
 });

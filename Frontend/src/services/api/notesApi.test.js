@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { GUEST_MODE_KEY, TOKEN_KEY } from '../../utils/authStorage';
-import { clearStore, getRecord } from '../offline/db';
+import { clearStore, getAllRecords, getRecord, putRecord } from '../offline/db';
 import { generateQuestionsFromNote } from '../offline/notesProcessor';
 import { createLocalInterview } from '../offline/localInterviewStore';
 import { getSyncQueue, processSyncQueue } from '../offline/syncQueue';
@@ -69,6 +69,45 @@ describe('notes API and offline question generation', () => {
 
     expect(note).toMatchObject({ title: 'Local note', syncStatus: 'synced' });
     expect(await getSyncQueue()).toEqual([]);
+  });
+
+  it('deletes a note from the local backend with Wi-Fi off, or queues a tombstone if the service is down', async () => {
+    localStorage.setItem(TOKEN_KEY, 'notes-test-token');
+    const note = { id: 'server-note-offline-delete', title: 'Offline deletion', content: 'Keep this out of sync.' };
+    await putRecord('notes', note);
+    const deleteCalls = [];
+    server.use(http.delete('/api/notes/:id', ({ params }) => {
+      deleteCalls.push(params.id);
+      return HttpResponse.json({ success: true, data: { id: params.id } });
+    }));
+
+    await notesApi.remove(note.id);
+
+    expect(deleteCalls).toEqual([note.id]);
+    await expect(getRecord('notes', note.id)).resolves.toBeUndefined();
+    await expect(getSyncQueue()).resolves.toEqual([]);
+  });
+
+  it('keeps a failed note delete hidden and retries it on reconnect', async () => {
+    const note = { id: 'local_note_saved', title: 'Queued deletion', content: 'Do not restore this note.' };
+    await putRecord('notes', note);
+    const mapping = `note-map:${note.id}`;
+    await putRecord('settings', { key: mapping, serverId: 'server-note-delete' });
+    await putRecord('notes', { ...note, serverId: 'server-note-delete' });
+    server.use(
+      http.delete('/api/notes/server-note-delete', () => HttpResponse.error()),
+      http.get('/api/notes', () => HttpResponse.json({ success: true, data: { items: [{ id: 'server-note-delete', title: 'Queued deletion' }] } })),
+    );
+
+    await notesApi.remove(note.id);
+    expect((await getSyncQueue()).some((entry) => entry.type === 'notes.remove')).toBe(true);
+
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    await expect(notesApi.list()).resolves.toMatchObject({ items: [] });
+    server.use(http.delete('/api/notes/server-note-delete', () => HttpResponse.json({ success: true, data: { id: 'server-note-delete' } })));
+    await processSyncQueue();
+    expect((await getSyncQueue()).some((entry) => entry.type === 'notes.remove' && entry.status === 'synced')).toBe(true);
+    expect(await getAllRecords('notes')).toEqual([]);
   });
 
   it('generates a requested number of deterministic questions from a saved note', async () => {

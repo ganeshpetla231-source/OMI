@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import { TOKEN_KEY } from '../../utils/authStorage';
+import { getSyncQueue, processSyncQueue } from '../offline/syncQueue';
+import { putRecord } from '../offline/db';
 
 vi.mock('./client', () => ({
   apiClient: { get: vi.fn(), delete: vi.fn() },
@@ -71,8 +73,6 @@ describe('reportsApi', () => {
       offline: false,
     });
     expect(apiClient.get).toHaveBeenCalledWith('/reports/server-report/download', { responseType: 'blob' });
-<<<<<<< HEAD
-=======
   });
 
   it('uses only contract pagination parameters and filters report summaries locally', async () => {
@@ -111,7 +111,6 @@ describe('reportsApi', () => {
     expect(apiClient.get).toHaveBeenCalledWith('/reports', { params: { page: 1, limit: 100 } });
     expect(result.items).toMatchObject([{ id: 'report-technical', interviewId: 'interview-technical', category: 'technical' }]);
     expect(result.pagination).toMatchObject({ page: 1, limit: 5, total: 1, totalPages: 1 });
->>>>>>> origin/feature/balakrishna
   });
 
   it('caches online report details so they remain available offline', async () => {
@@ -185,5 +184,37 @@ describe('reportsApi', () => {
     await reportsApi.remove('local_report-delete');
 
     await expect(getLocalReport('local_report-delete')).resolves.toBeUndefined();
+  });
+
+  it('keeps an offline report deletion hidden until its server tombstone syncs', async () => {
+    localStorage.setItem(TOKEN_KEY, 'account-token');
+    await saveLocalReport({
+      id: 'report-offline-delete',
+      interviewId: 'local_interview-delete',
+      title: 'Deleted offline report',
+    });
+    await putRecord('settings', { key: 'interview-map:local_interview-delete', serverId: 'server-interview-delete' });
+    const networkError = Object.assign(new Error('Local API unavailable'), { code: 'NETWORK_ERROR' });
+    apiClient.delete.mockRejectedValue(networkError);
+
+    await expect(reportsApi.remove('report-offline-delete')).resolves.toMatchObject({ offline: true });
+    await expect(getLocalReport('report-offline-delete')).resolves.toBeUndefined();
+    await expect(getSyncQueue()).resolves.toEqual([
+      expect.objectContaining({ type: 'interview.remove', localId: 'server-interview-delete', status: 'pending' }),
+    ]);
+
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    apiClient.get.mockResolvedValue({
+      data: { items: [{ id: 'report-offline-delete', interviewId: 'server-interview-delete', title: 'Deleted offline report' }] },
+      pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+    });
+    await expect(reportsApi.list()).resolves.toMatchObject({ items: [], pagination: { total: 0 } });
+
+    apiClient.delete.mockResolvedValue({ data: null });
+    await processSyncQueue();
+    expect(apiClient.delete).toHaveBeenLastCalledWith('/interviews/server-interview-delete');
+    await expect(getSyncQueue()).resolves.toEqual([
+      expect.objectContaining({ type: 'interview.remove', status: 'synced' }),
+    ]);
   });
 });

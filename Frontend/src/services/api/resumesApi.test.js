@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearStore, getAllRecords } from '../offline/db';
+import { clearStore, getAllRecords, getRecord, putRecord } from '../offline/db';
 import { resumesApi } from './resumesApi';
 import { MAX_RESUME_SIZE_BYTES, validateResumeFile } from '../../utils/resumeValidation';
 import { apiClient } from './client';
+import { getSyncQueue, processSyncQueue } from '../offline/syncQueue';
 
 describe('resume validation and API', () => {
   beforeEach(async () => {
@@ -11,7 +12,7 @@ describe('resume validation and API', () => {
     localStorage.setItem('talkready_token', 'resume-test-token');
     localStorage.removeItem('talkready_guest_mode');
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
-    await clearStore('resumes');
+    await Promise.all(['resumes', 'syncQueue', 'settings'].map(clearStore));
   });
 
   afterEach(() => {
@@ -68,5 +69,42 @@ describe('resume validation and API', () => {
     const formData = apiClient.post.mock.calls[0][1];
     expect(formData.get('resume')).toBe(file);
     expect(formData.get('file')).toBeNull();
+  });
+
+  it('removes a resume locally and syncs its tombstone without showing it again', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    await putRecord('resumes', { id: 'resume-server-1', originalName: 'profile.pdf' });
+    vi.spyOn(apiClient, 'delete').mockRejectedValue(Object.assign(new Error('Local API unavailable'), { code: 'NETWORK_ERROR' }));
+
+    await expect(resumesApi.remove('resume-server-1')).resolves.toMatchObject({ id: 'resume-server-1', offline: true });
+    await expect(getRecord('resumes', 'resume-server-1')).resolves.toBeUndefined();
+    await expect(getSyncQueue()).resolves.toEqual([
+      expect.objectContaining({ type: 'resumes.remove', localId: 'resume-server-1', status: 'pending' }),
+    ]);
+
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [{ id: 'resume-server-1', originalName: 'profile.pdf' }] });
+    await expect(resumesApi.list()).resolves.toEqual([]);
+
+    apiClient.delete.mockResolvedValue({ data: null });
+    await processSyncQueue();
+    expect(apiClient.delete).toHaveBeenLastCalledWith('/resumes/resume-server-1');
+    await expect(getSyncQueue()).resolves.toEqual([
+      expect.objectContaining({ type: 'resumes.remove', status: 'synced' }),
+    ]);
+  });
+
+  it('deletes a resume directly from the local backend while Wi-Fi is off', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    await putRecord('resumes', { id: 'resume-local-api', originalName: 'profile.pdf' });
+    vi.spyOn(apiClient, 'delete').mockResolvedValue({ data: null });
+
+    await expect(resumesApi.remove('resume-local-api')).resolves.toEqual({ id: 'resume-local-api' });
+
+    expect(apiClient.delete).toHaveBeenCalledWith('/resumes/resume-local-api');
+    await expect(getRecord('resumes', 'resume-local-api')).resolves.toBeUndefined();
+    await expect(getSyncQueue()).resolves.toEqual([]);
   });
 });

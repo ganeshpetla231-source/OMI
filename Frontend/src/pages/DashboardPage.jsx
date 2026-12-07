@@ -12,6 +12,7 @@ import {
   WelcomeHeader,
 } from '../components/dashboard/DashboardComponents';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ROUTES } from '../config/routes';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -47,11 +48,13 @@ export default function DashboardPage() {
     <div className="mx-auto max-w-7xl">
       <WelcomeHeader name={user?.name} />
       {!dashboard.stats.loading && !dashboard.stats.error && !hasInterviews && (
-        <EmptyState
-          title={t('dashboard.firstInterviewTitle')}
-          description={isGuest ? t('dashboard.guestEmptyDescription') : t('dashboard.emptyDescription')}
-          action={<Button onClick={() => startInterview()}>{t('dashboard.startFirstInterview')}</Button>}
-        />
+        <Card className="mb-6">
+          <EmptyState
+            title={t('dashboard.firstInterviewTitle')}
+            description={isGuest ? t('dashboard.guestEmptyDescription') : t('dashboard.emptyDescription')}
+            action={<Button onClick={() => startInterview()}>{t('dashboard.startFirstInterview')}</Button>}
+          />
+        </Card>
       )}
       <StatsOverview resource={dashboard.stats} onRetry={() => { void dashboard.retry('stats'); }} />
       <Suspense fallback={<div className="mt-6" aria-label={t('reports.progressLoading')}><Skeleton className="h-72 w-full" /></div>}>

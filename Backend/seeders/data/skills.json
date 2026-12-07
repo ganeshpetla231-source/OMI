@@ -10,5 +10,6 @@
   { "key": "html-css", "label": "HTML/CSS", "jobRoles": ["Web Developer"] },
   { "key": "git", "label": "Git", "jobRoles": ["Software Engineer", "Web Developer"] },
   { "key": "communication", "label": "Communication", "jobRoles": ["General/Fresher", "Software Engineer"] },
-  { "key": "problem-solving", "label": "Problem Solving", "jobRoles": ["General/Fresher", "Software Engineer"] }
+  { "key": "problem-solving", "label": "Problem Solving", "jobRoles": ["General/Fresher", "Software Engineer"] },
+  { "key": "api-design", "label": "API Design", "jobRoles": ["Software Engineer", "Web Developer"] }
 ]

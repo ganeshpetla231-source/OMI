@@ -24,6 +24,7 @@ const TYPE_ORDER = {
   'notes.create': 7,
   'notes.update': 8,
   'notes.remove': 9,
+  'resumes.remove': 9,
   'profile.update': 10,
   'profile.skills': 11,
   'profile.preferences': 12,
@@ -212,6 +213,14 @@ async function send(entry) {
   }
   if (entry.type === 'notes.remove') {
     await apiClient.delete(`/notes/${encodeURIComponent(interviewId)}`);
+    return {};
+  }
+  if (entry.type === 'resumes.remove') {
+    try {
+      await apiClient.delete(`/resumes/${encodeURIComponent(interviewId)}`);
+    } catch (error) {
+      if (error?.status !== 404) throw error;
+    }
     return {};
   }
   if (entry.type === 'profile.update') {

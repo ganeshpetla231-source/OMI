@@ -289,7 +289,7 @@ export default function AdminQuestionsPage() {
         <Button onClick={() => openForm('create')}><Plus aria-hidden="true" className="h-4 w-4" />{t('admin.createQuestion')}</Button>
       </header>
 
-      <section aria-label={t('admin.questionFilters')} className="mt-6 grid gap-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 sm:grid-cols-2 lg:grid-cols-3">
+      <section aria-label={t('admin.questionFilters')} className="glass-panel mt-6 grid gap-4 rounded-2xl border p-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="relative">
           <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-muted" />
           <Input aria-label={t('admin.search')} className="pl-9" placeholder={t('admin.searchPlaceholder')} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
@@ -335,7 +335,7 @@ export default function AdminQuestionsPage() {
           <Card className="overflow-hidden p-0">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[68rem] text-left text-sm">
-                <thead className="bg-slate-50 dark:bg-slate-800">
+                <thead className="bg-white/35 dark:bg-white/5">
                   <tr>{['questionText', 'category', 'jobRole', 'skill', 'difficulty', 'language', 'activeStatus', 'actions'].map((key) => (
                     <th key={key} scope="col" className="px-3 py-3 font-semibold">{t(`admin.${key}`)}</th>
                   ))}</tr>

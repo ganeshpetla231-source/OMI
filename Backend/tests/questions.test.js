@@ -192,21 +192,73 @@ describe("Phase 3 questions and admin", () => {
 
   test("seeder creates useful idempotent question data", async () => {
     const { seedData } = require("../seeders/index");
-    const baseQuestions = require("../seeders/data/questions.json");
-    const languageQuestions = require("../seeders/data/languages.json");
+    const questionBank = require("../../Frontend/src/assets/seed/questions.bank.en.json");
+    const localizedQuestionBank = require("../../Frontend/src/assets/seed/questions.localized.json");
     const roles = require("../seeders/data/roles.json");
+    await createQuestion({
+      seedKey: `technical-api-idempotency-${roles[0].key}-0`,
+      text: `What does idempotency mean in an API? Consider this for the ${roles[0].label} role.`,
+      source: "seed"
+    });
     await seedData();
     await seedData();
 
     for (const language of ["en", "te", "hi"]) {
-      const expectedCount = (baseQuestions.filter((item) => item.language === language).length * roles.length * 4)
-        + languageQuestions.filter((item) => item.language === language).length;
+      const expectedCount = [...questionBank, ...localizedQuestionBank]
+        .filter((item) => item.language === language).length;
       expect(await Question.countDocuments({ language })).toBe(expectedCount);
     }
 
+    expect(await Question.countDocuments({
+      language: "en",
+      skill: "API Design",
+      text: /idempotency/i
+    })).toBe(1);
+    expect(await Question.countDocuments({ source: "seed", text: /Consider this for the .* role\./ })).toBe(0);
+
+    for (const role of roles) {
+      expect(await Question.countDocuments({ jobRole: role.label, source: "seed" })).toBeGreaterThan(0);
+    }
+
+    for (const skill of new Set(questionBank.map((item) => item.skill))) {
+      const questions = await Question.find({ skill, language: "en", source: "seed" });
+      expect(questions).toHaveLength(10);
+      expect(questions.filter((item) => item.difficulty === "easy")).toHaveLength(4);
+      expect(questions.filter((item) => item.difficulty === "medium")).toHaveLength(3);
+      expect(questions.filter((item) => item.difficulty === "hard")).toHaveLength(3);
+      questions.forEach((item) => {
+        expect(item).toMatchObject({
+          question: item.text,
+          role: item.jobRole,
+          sampleAnswer: expect.any(String),
+          keyPoints: expect.any(Array),
+          followUps: expect.any(Array)
+        });
+      });
+    }
+
+    const skillOptions = await request(app).get("/api/questions/skills");
+    expect(skillOptions.status).toBe(200);
+    expect(skillOptions.body.data.map((item) => item.label)).toEqual(expect.arrayContaining(
+      [...new Set(questionBank.map((item) => item.skill))]
+    ));
+
+    const filterSample = questionBank.find((item) => item.skill === "JavaScript" && item.difficulty === "medium");
+    const filters = {
+      category: filterSample.category,
+      jobRole: filterSample.jobRole,
+      skill: filterSample.skill,
+      difficulty: filterSample.difficulty,
+      language: filterSample.language
+    };
+    const filtered = await request(app).get("/api/questions").query(filters);
+    expect(filtered.status).toBe(200);
+    expect(filtered.body.data.length).toBeGreaterThan(0);
+    expect(filtered.body.data.every((item) => Object.entries(filters).every(([key, value]) => item[key] === value))).toBe(true);
+
     for (const category of ["hr", "technical", "general", "communication", "coding"]) {
       for (const difficulty of ["easy", "medium", "hard"]) {
-        expect(await Question.countDocuments({ category, difficulty, language: "en" })).toBeGreaterThanOrEqual(5);
+        expect(await Question.countDocuments({ category, difficulty, language: "en" })).toBeGreaterThan(0);
       }
     }
   });

@@ -1,8 +1,9 @@
 export function supportsSpeechRecognition(scope = globalThis) {
+  const AudioContextConstructor = scope.AudioContext || scope.webkitAudioContext;
   return Boolean(
-    scope.MediaRecorder
-    && typeof scope.navigator?.mediaDevices?.getUserMedia === 'function'
-    && (scope.AudioContext || scope.webkitAudioContext),
+    typeof scope.navigator?.mediaDevices?.getUserMedia === 'function'
+    && typeof AudioContextConstructor?.prototype?.createMediaStreamSource === 'function'
+    && typeof AudioContextConstructor?.prototype?.createScriptProcessor === 'function',
   );
 }
 

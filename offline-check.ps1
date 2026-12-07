@@ -69,8 +69,8 @@ try {
 $coach = $null
 try {
   $coach = Get-LocalJson 'http://127.0.0.1:4174/api/health'
-  $coachReady = $coach.ollama -eq 'online' -and $coach.chatModel.available -and $coach.embeddingModel.available
-  Add-Check 'Offline Coach API and models' $coachReady "ollama=$($coach.ollama); chat=$($coach.chatModel.available); embeddings=$($coach.embeddingModel.available)"
+  $coachReady = $coach.ollama -eq 'online' -and $coach.chatModel.available -and $coach.embeddingModel.available -and $coach.interviewer.available
+  Add-Check 'Offline Coach API and models' $coachReady "ollama=$($coach.ollama); chat=$($coach.chatModel.available); embeddings=$($coach.embeddingModel.available); interviewer=$($coach.interviewer.available)"
   $speech = Get-LocalJson 'http://127.0.0.1:4174/api/speech/health'
   Add-Check 'Local Whisper and Piper assets' ($speech.transcription -and $speech.synthesis) "Whisper=$($speech.transcription); Piper=$($speech.synthesis)"
 } catch {

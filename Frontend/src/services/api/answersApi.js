@@ -102,7 +102,6 @@ export const answersApi = {
         ...answer,
         serverId: answer.id || answer._id || localAnswer.serverId,
         id: localAnswer.id,
-        serverId: answer.id,
         interviewId,
       });
       await markAnswerSynced(interviewId, localAnswer);
@@ -136,13 +135,8 @@ export const answersApi = {
       const result = answersFrom(response);
       const items = await Promise.all(result.items.map((answer) => saveLocalAnswer(interviewId, {
         ...answer,
-<<<<<<< HEAD
-        id: localAnswerId(interviewId, answer.questionIndex),
-        serverId: answer.id,
-=======
         serverId: answer.id || answer._id,
         id: answerIdForStorage(interviewId, answer.questionIndex, answer.id || answer._id),
->>>>>>> origin/feature/balakrishna
         interviewId,
       })));
       return { ...result, items, offline: false };
@@ -154,7 +148,6 @@ export const answersApi = {
 
   async get(interviewId, answerId) {
     if (useLocalSource()) return mockAnswersApi.get(interviewId, answerId);
-<<<<<<< HEAD
     let localAnswer = null;
     try {
       localAnswer = await getLocalAnswer(interviewId, answerId);
@@ -167,30 +160,15 @@ export const answersApi = {
       const responseAnswer = answerFrom(response);
       const answer = await saveLocalAnswer(interviewId, {
         ...responseAnswer,
-        id: localAnswer?.id || responseAnswer.id,
-        serverId: responseAnswer.id || serverAnswerId,
+        serverId: responseAnswer.id || responseAnswer._id || serverAnswerId,
+        id: localAnswer?.id || answerIdForStorage(
+          interviewId,
+          responseAnswer.questionIndex,
+          responseAnswer.id || responseAnswer._id || serverAnswerId,
+        ),
         interviewId,
       });
       return { answer, offline: false };
-=======
-    let serverAnswerId = answerId;
-    try {
-      const localAnswer = await getLocalAnswer(interviewId, answerId);
-      serverAnswerId = localAnswer.serverId || answerId;
-    } catch (error) {
-      if (error?.code !== 'ANSWER_NOT_FOUND') throw error;
-    }
-    try {
-      const response = await apiClient.get(`/answers/${encodeURIComponent(serverAnswerId)}`);
-      const answer = answerFrom(response);
-      const saved = await saveLocalAnswer(interviewId, {
-        ...answer,
-        serverId: answer.id || answer._id || serverAnswerId,
-        id: answerIdForStorage(interviewId, answer.questionIndex, answer.id || answer._id || serverAnswerId),
-        interviewId,
-      });
-      return { answer: saved, offline: false };
->>>>>>> origin/feature/balakrishna
     } catch (error) {
       if (!shouldFallback(error)) throw error;
       return { answer: await getLocalAnswer(interviewId, answerId), offline: true };
@@ -224,40 +202,25 @@ export const answersApi = {
     const serverAnswerId = previousAnswer?.serverId || answerId;
     try {
       const response = await apiClient.post(
-<<<<<<< HEAD
         `/answers/${encodeURIComponent(serverAnswerId)}/retry`,
-        payload,
-=======
-        `/answers/${encodeURIComponent(previousAnswer?.serverId || answerId)}/retry`,
         retryAnswerInput(payload),
->>>>>>> origin/feature/balakrishna
       );
       const responseAnswer = answerFrom(response);
       const answer = await saveLocalAnswer(interviewId, {
         ...previousAnswer,
         ...responseAnswer,
-<<<<<<< HEAD
-        id: previousAnswer?.id || localAnswerId(interviewId, payload.questionIndex ?? responseAnswer.questionIndex),
-        serverId: responseAnswer.id || serverAnswerId,
-=======
         serverId: responseAnswer.id || responseAnswer._id || previousAnswer?.serverId || answerId,
         id: previousAnswer?.id || answerIdForStorage(
           interviewId,
           payload.questionIndex ?? responseAnswer.questionIndex,
           answerId,
         ),
->>>>>>> origin/feature/balakrishna
         interviewId,
       });
       return {
         answer,
-<<<<<<< HEAD
         previousEvaluation: response.data?.previousEvaluation
           || response.data?.previous?.evaluation
-=======
-        previousEvaluation: response.data?.previous?.evaluation
-          || response.data?.previousEvaluation
->>>>>>> origin/feature/balakrishna
           || previousAnswer?.evaluation,
         offline: false,
       };

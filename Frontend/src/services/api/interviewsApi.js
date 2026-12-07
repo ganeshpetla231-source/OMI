@@ -30,16 +30,14 @@ import {
 } from './requestPayloads';
 import { normalizePagination } from './pagination';
 
+const QUESTION_GENERATION_TIMEOUT_MS = 200_000;
+
 const realInterviewsApi = {
   async create(payload) {
     const response = await apiClient.post('/interviews', {
-<<<<<<< HEAD
-      ...payload,
-=======
       ...interviewCreateInput(payload),
->>>>>>> origin/feature/balakrishna
       clientId: payload.clientId || globalThis.crypto?.randomUUID?.(),
-    });
+    }, { timeout: QUESTION_GENERATION_TIMEOUT_MS });
     return response.data?.interview || response.data;
   },
   async list(filters = {}) {
@@ -86,7 +84,11 @@ const realInterviewsApi = {
     return response.data?.interview || response.data;
   },
   async nextQuestion(id, payload) {
-    const response = await apiClient.post(`/interviews/${encodeURIComponent(id)}/next-question`, payload);
+    const response = await apiClient.post(
+      `/interviews/${encodeURIComponent(id)}/next-question`,
+      payload,
+      { timeout: QUESTION_GENERATION_TIMEOUT_MS },
+    );
     return response.data?.interview || response.data;
   },
 };

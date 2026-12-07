@@ -26,19 +26,6 @@
     "timeLimitSeconds": 180
   },
   {
-    "key": "technical-api-idempotency",
-    "text": "What does idempotency mean in an API, and when would you use an idempotency key?",
-    "category": "technical",
-    "skill": "API Design",
-    "difficulty": "medium",
-    "language": "en",
-    "expectedAnswer": "An idempotent operation produces the same result when repeated. An idempotency key lets a server recognize retries, such as a repeated payment request, and avoid applying the operation twice.",
-    "keywords": ["idempotency", "retry", "key", "duplicate request"],
-    "tags": ["technical", "api", "reliability"],
-    "evaluationCriteria": ["Defines idempotency", "Gives a relevant retry example", "Explains duplicate prevention"],
-    "timeLimitSeconds": 180
-  },
-  {
     "key": "technical-database-index",
     "text": "How can a database index speed up a query, and what is one cost of adding an index?",
     "category": "technical",

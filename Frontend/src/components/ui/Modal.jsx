@@ -64,7 +64,7 @@ export function Modal({ open, onClose, title, description, children, labelledBy,
         aria-labelledby={titleId}
         aria-describedby={description ? `${titleId}-description` : undefined}
         tabIndex={-1}
-        className={`max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl outline-none dark:bg-slate-900 sm:p-6 ${className}`}
+        className={`glass-panel max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl p-5 shadow-2xl outline-none sm:p-6 ${className}`}
       >
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>

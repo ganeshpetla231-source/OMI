@@ -14,6 +14,8 @@ import { useTranslation } from '../context/LanguageContext';
 import { ROUTES } from '../config/routes';
 import { reportsApi } from '../services/api/reportsApi';
 import { buildReportsCsv, reportScore, saveBlob } from '../utils/reportUtils';
+import { listInterviewerSessions } from '../services/offline/localInterviewerSessions';
+import { useAIInterviewerLauncher } from '../context/AIInterviewerContext';
 
 const categories = ['hr', 'technical', 'general', 'communication', 'coding'];
 
@@ -26,7 +28,10 @@ export default function ReportHistoryPage() {
   const { t } = useTranslation();
   const toast = useToast();
   const navigate = useNavigate();
+  const openInterviewer = useAIInterviewerLauncher();
   const [reports, setReports] = useState([]);
+  const [aiSessions, setAISessions] = useState([]);
+  const [aiSessionError, setAISessionError] = useState(null);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [page, setPage] = useState(1);
   const [category, setCategory] = useState('');
@@ -54,6 +59,19 @@ export default function ReportHistoryPage() {
   }, [category, from, page, to]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    let active = true;
+    listInterviewerSessions().then((sessions) => {
+      if (active) {
+        setAISessions(sessions);
+        setAISessionError(null);
+      }
+    }).catch((loadError) => {
+      if (active) setAISessionError(loadError);
+    });
+    return () => { active = false; };
+  }, []);
 
   const sortedReports = useMemo(() => [...reports].sort((left, right) => {
     if (sort === 'oldest') return String(left.createdAt).localeCompare(String(right.createdAt));
@@ -122,6 +140,65 @@ export default function ReportHistoryPage() {
         </div>
       </header>
 
+      <section className="mb-5" aria-labelledby="ai-practice-history-title">
+        <Card>
+          <h2 id="ai-practice-history-title" className="text-xl font-semibold">{t('reports.aiPracticeTitle')}</h2>
+          <p className="mt-1 text-sm text-muted dark:text-muted-dark">{t('reports.aiPracticeDescription')}</p>
+          {aiSessionError ? (
+            <p role="alert" className="mt-3 text-sm text-danger">{t('reports.aiPracticeLoadError')} {aiSessionError.message}</p>
+          ) : aiSessions.length ? (
+            <ul className="mt-4 divide-y divide-slate-200 dark:divide-slate-700">
+              {aiSessions.map((session) => {
+                const feedback = session.messages
+                  .filter((message) => message.role === 'assistant' && Number.isFinite(message.score))
+                  .slice(-3);
+                return (
+                  <li key={session.id} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium">
+                        {t(`aiInterviewer.modes.${session.mode}`)} · {session.skill || t('aiInterviewer.anySkill')}
+                      </p>
+                      <p className="mt-1 text-xs text-muted dark:text-muted-dark">
+                        {session.role || 'All roles'} · {formatDate(session.updatedAt)} · {t('reports.aiPracticeScore', {
+                          score: session.averageScore ?? '—',
+                          count: session.scores?.length || 0,
+                        })}
+                      </p>
+                      {feedback.map((message, index) => (
+                        <p key={`${message.id}-${index}`} className="mt-2 line-clamp-2 text-sm text-muted dark:text-muted-dark">
+                          {message.content}
+                        </p>
+                      ))}
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => openInterviewer({
+                        mode: 'doubt',
+                        message: 'Explain my AI practice feedback and suggest what I should work on next.',
+                        contextText: JSON.stringify({
+                          mode: session.mode,
+                          skill: session.skill,
+                          role: session.role,
+                          difficulty: session.difficulty,
+                          averageScore: session.averageScore,
+                          scores: session.scores,
+                          feedback: session.messages.slice(-12).map(({ role, content, score }) => ({ role, content, score })),
+                        }).slice(0, 5000),
+                      })}
+                    >
+                      {t('aiInterviewer.explainReport')}
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-muted dark:text-muted-dark">{t('reports.aiPracticeEmpty')}</p>
+          )}
+        </Card>
+      </section>
+
       <Card>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="text-sm font-medium">
@@ -172,7 +249,7 @@ export default function ReportHistoryPage() {
         ) : sortedReports.length ? (
           <Card className="overflow-x-auto p-0">
             <table className="w-full min-w-[780px] border-collapse text-left text-sm">
-              <thead className="bg-slate-50 dark:bg-slate-800">
+              <thead className="bg-white/35 dark:bg-white/5">
                 <tr>
                   <th scope="col" className="p-4">{t('reports.compare')}</th>
                   <th scope="col" className="p-4">{t('reports.date')}</th>

@@ -49,7 +49,7 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/index.html',
-        globPatterns: ['**/*.{js,css,html,svg,json,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,json,woff2,jpg}', '**/avik/*.mp4'],
         runtimeCaching: [
           {
             urlPattern: /\/api\/auth(?:\/|$)/,

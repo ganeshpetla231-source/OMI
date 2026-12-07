@@ -3,6 +3,9 @@ const mongoose = require("mongoose");
 const { MongoMemoryServer } = require("mongodb-memory-server");
 const app = require("../app");
 const User = require("../models/User");
+const Interview = require("../models/Interview");
+const Answer = require("../models/Answer");
+const Report = require("../models/Report");
 
 let mongo;
 
@@ -112,6 +115,31 @@ describe("Phase 2 profile and settings", () => {
 
   test("delete settings data keeps account and settings", async () => {
     const { token } = await register();
+    const user = await User.findOne({ email: "profile@example.com" });
+    const interview = await Interview.create({
+      user: user._id,
+      category: "communication",
+      difficulty: "beginner",
+      questions: [{
+        questionId: "test-question",
+        text: "Describe how you communicate clearly.",
+        timeLimitSeconds: 60,
+        difficulty: "beginner",
+        source: "seed"
+      }]
+    });
+    await Answer.create({
+      interview: interview._id,
+      user: user._id,
+      questionId: "test-question",
+      questionIndex: 0,
+      answerText: "I listen carefully."
+    });
+    await Report.create({
+      interview: interview._id,
+      user: user._id,
+      title: "Test interview report"
+    });
 
     await request(app)
       .get("/api/settings")
@@ -122,6 +150,14 @@ describe("Phase 2 profile and settings", () => {
       .set("Authorization", `Bearer ${token}`)
       .send({ confirm: "DELETE" });
     expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({
+      Answer: 1,
+      Interview: 1,
+      Report: 1
+    });
+    await expect(Interview.countDocuments({ user: user._id })).resolves.toBe(0);
+    await expect(Answer.countDocuments({ interview: interview._id })).resolves.toBe(0);
+    await expect(Report.countDocuments({ interview: interview._id })).resolves.toBe(0);
 
     const me = await request(app)
       .get("/api/auth/me")

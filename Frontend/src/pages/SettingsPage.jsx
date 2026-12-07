@@ -23,6 +23,11 @@ import { clearCurrentUserData } from '../services/offline/profileSettings';
 import { Language, Theme } from '../config/constants';
 import { getStorageStatus } from '../services/offline/db';
 import { normalizeOptions } from '../utils/questionData';
+import { getInterviewerModels } from '../services/api/interviewerApi';
+import {
+  getInterviewerModelPreference,
+  saveInterviewerModelPreference,
+} from '../services/offline/localInterviewerSessions';
 
 const PREFERENCES = {
   category: 'general',
@@ -100,6 +105,9 @@ export default function SettingsPage() {
   const [deletePassword, setDeletePassword] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const [interviewerModels, setInterviewerModels] = useState([]);
+  const [interviewerModel, setInterviewerModel] = useState('');
+  const [interviewerModelError, setInterviewerModelError] = useState(null);
 
   const preferences = settings?.interviewPreferences || PREFERENCES;
   const autoSync = settings?.offline?.autoSync !== false;
@@ -131,6 +139,23 @@ export default function SettingsPage() {
   }, [setLanguage, setTheme]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getInterviewerModels(), getInterviewerModelPreference()]).then(([result, savedModel]) => {
+      if (!active) return;
+      setInterviewerModels(result.models);
+      setInterviewerModel(
+        result.models.includes(savedModel)
+          ? savedModel
+          : result.recommendedModel || '',
+      );
+      setInterviewerModelError(null);
+    }).catch((error) => {
+      if (active) setInterviewerModelError(error);
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -199,6 +224,17 @@ export default function SettingsPage() {
       setOperationError(error);
     } finally {
       setSaving('');
+    }
+  };
+
+  const saveInterviewerModel = async (value) => {
+    setInterviewerModel(value);
+    setInterviewerModelError(null);
+    try {
+      await saveInterviewerModelPreference(value);
+      setFeedback(t('settings.saveSuccess'));
+    } catch (error) {
+      setInterviewerModelError(error);
     }
   };
 
@@ -383,7 +419,7 @@ export default function SettingsPage() {
           <input type="checkbox" checked={autoSync} onChange={toggleAutoSync} disabled={Boolean(saving)} className="h-4 w-4 accent-primary" />
           <span>{t('settings.autoSync')}</span>
         </label>
-        <div className="mt-4 grid gap-3 rounded-lg bg-slate-50 p-4 text-sm dark:bg-slate-800 sm:grid-cols-2">
+        <div className="mt-4 grid gap-3 rounded-lg bg-white/40 p-4 text-sm backdrop-blur-md dark:bg-white/5 sm:grid-cols-2">
           <p>{t('settings.pendingItems', { count: pendingCount })}</p>
           <p>{t('settings.lastSync', { time: lastSyncLabel })}</p>
           <p>{storageUsage ? t('settings.storageUsage', { usage: formatBytes(storageUsage.usage, t), quota: formatBytes(storageUsage.quota, t) }) : t('settings.storageUnavailable')}</p>
@@ -394,6 +430,27 @@ export default function SettingsPage() {
           <Button variant="secondary" loading={cacheBusy} onClick={() => { void downloadQuestions(); }}><Download aria-hidden="true" className="h-4 w-4" />{t('settings.downloadQuestions')}</Button>
           <Button variant="ghost" onClick={() => setCacheDialog(true)}><Trash2 aria-hidden="true" className="h-4 w-4" />{t('settings.clearCache')}</Button>
         </div>
+      </Card>
+
+      <Card>
+        <h2 className="text-xl font-semibold">{t('aiInterviewer.modelSettingsTitle')}</h2>
+        <p className="mt-1 text-sm text-muted dark:text-muted-dark">{t('aiInterviewer.modelSettingsDescription')}</p>
+        {interviewerModels.length ? (
+          <Select
+            className="mt-4"
+            label={t('aiInterviewer.model')}
+            value={interviewerModel}
+            options={interviewerModels.map((name) => ({ value: name, label: name }))}
+            onChange={(event) => { void saveInterviewerModel(event.target.value); }}
+          />
+        ) : (
+          <p role={interviewerModelError ? 'alert' : 'status'} className="mt-4 text-sm text-muted dark:text-muted-dark">
+            {interviewerModelError?.message || t('aiInterviewer.modelsUnavailable')}
+          </p>
+        )}
+        {interviewerModelError && interviewerModels.length > 0 && (
+          <p role="alert" className="mt-2 text-sm text-danger">{interviewerModelError.message}</p>
+        )}
       </Card>
 
       <Card>

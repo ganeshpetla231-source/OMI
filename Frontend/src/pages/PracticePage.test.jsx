@@ -121,12 +121,7 @@ describe('PracticePage', () => {
     await screen.findByRole('heading', { name: 'Speaking pace' });
 
     expect(screen.getByRole('button', { name: 'Voice' })).toBeDisabled();
-<<<<<<< HEAD
     expect(screen.getAllByText('This browser cannot record audio for local transcription. Use Text mode.').length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('button', { name: 'Start one-question drill' })[3]).toBeDisabled();
-=======
-    expect(screen.getAllByText('Speech recognition is not supported in this browser. Use Text mode.').length).toBeGreaterThan(0);
     expect(screen.getAllByRole('button', { name: 'Start 5-question practice' })[3]).toBeDisabled();
->>>>>>> origin/feature/balakrishna
   });
 });

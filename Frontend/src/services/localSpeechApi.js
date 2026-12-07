@@ -2,7 +2,7 @@ import { convertRecordedAudioToWav } from '../utils/recordedAudio';
 
 import { localServiceUrl } from '../utils/localServiceUrl';
 
-const localSpeechApiBase = localServiceUrl(import.meta.env.VITE_LOCAL_SPEECH_API_URL || '/coach-api');
+export const localSpeechApiBase = localServiceUrl(import.meta.env.VITE_LOCAL_SPEECH_API_URL || '/coach-api');
 
 async function responseError(response) {
   let body = null;
@@ -20,10 +20,14 @@ export async function getLocalSpeechCapabilities() {
   return response.json();
 }
 
-export async function transcribeRecordedAudio(blob) {
-  const wav = await convertRecordedAudioToWav(blob);
+export async function transcribeRecordedAudio(blob, { language = 'auto', prompt = '' } = {}) {
+  const wav = /^audio\/(?:x-)?wav$/iu.test(blob.type)
+    ? blob
+    : await convertRecordedAudioToWav(blob);
   const form = new FormData();
   form.append('audio', wav, 'answer.wav');
+  form.append('language', language);
+  if (typeof prompt === 'string' && prompt.trim()) form.append('prompt', prompt.trim());
   const response = await fetch(`${localSpeechApiBase}/speech/transcribe`, {
     method: 'POST',
     body: form,

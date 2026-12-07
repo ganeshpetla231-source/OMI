@@ -22,6 +22,94 @@ body,
 
 body {
   min-height: 100vh;
+  position: relative;
+  isolation: isolate;
+  background-color: #111827;
+}
+
+body::before,
+body::after {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  content: '';
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgb(7 11 22 / 62%), rgb(7 11 22 / 70%)),
+    url('/omi-mock-interview-background.jpeg');
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+body::before {
+  inset: -24px;
+  filter: blur(18px);
+  background-size: cover;
+}
+
+body::after {
+  background-size: 100% 100%;
+}
+
+.glass-panel {
+  border-color: rgb(255 255 255 / 34%);
+  background-color: rgb(255 255 255 / 76%);
+  box-shadow: 0 16px 40px rgb(3 7 18 / 16%);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+
+.dark .glass-panel {
+  border-color: rgb(255 255 255 / 12%);
+  background-color: rgb(15 23 42 / 70%);
+}
+
+.glass-navigation {
+  border-color: rgb(255 255 255 / 28%);
+  background-color: rgb(255 255 255 / 58%);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+
+.dark .glass-navigation {
+  border-color: rgb(255 255 255 / 12%);
+  background-color: rgb(15 23 42 / 58%);
+}
+
+.app-layout main header {
+  border: 1px solid rgb(255 255 255 / 34%);
+  border-radius: 1rem;
+  padding: 1.25rem;
+  background-color: rgb(255 255 255 / 76%);
+  box-shadow: 0 16px 40px rgb(3 7 18 / 16%);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+
+.dark .app-layout main header {
+  border-color: rgb(255 255 255 / 12%);
+  background-color: rgb(15 23 42 / 70%);
+}
+
+@media print {
+  body {
+    background: white !important;
+  }
+
+  body::before,
+  body::after {
+    display: none !important;
+  }
+
+  .glass-panel,
+  .glass-navigation,
+  .app-layout main header {
+    border-color: #cbd5e1 !important;
+    background: white !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
 }
 
 button,
@@ -74,5 +162,85 @@ textarea {
     .report-page details > * {
       display: block !important;
     }
+  }
+
+  .omi-welcome-intro {
+    animation: omi-welcome-fade 1.1s ease-out both;
+  }
+
+  .avik-wave {
+    display: inline-flex;
+    height: 16px;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .avik-wave > span {
+    width: 2px;
+    height: 13px;
+    border-radius: 9999px;
+    background: #fcd34d;
+    transform-origin: center;
+    transition: transform 90ms linear;
+  }
+
+  .avik-wave:not(.avik-wave--active) > span {
+    background: rgb(255 255 255 / 70%);
+  }
+
+  .avik-wave--active[data-amplitude="indicator"] > span {
+    animation: avik-wave-pulse 620ms ease-in-out infinite alternate;
+  }
+
+  .avik-wave--active[data-amplitude="indicator"] > span:nth-child(2n) {
+    animation-delay: 110ms;
+  }
+
+  .avik-wave--active[data-amplitude="indicator"] > span:nth-child(3n) {
+    animation-delay: 220ms;
+  }
+
+  @keyframes omi-welcome-fade {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes avik-wave-pulse {
+    from {
+      transform: scaleY(0.25);
+    }
+
+    to {
+      transform: scaleY(1);
+    }
+  }
+}
+
+.interviewer-mouth--animated {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: interviewer-mouth-cycle 180ms ease-in-out infinite alternate;
+}
+
+@keyframes interviewer-mouth-cycle {
+  from {
+    transform: scaleY(0.4);
+  }
+
+  to {
+    transform: scaleY(1.7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .interviewer-mouth--animated {
+    animation: none;
   }
 }

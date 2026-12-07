@@ -52,6 +52,16 @@ async function mappedId(id) {
   return mapping?.serverId || id;
 }
 
+async function pendingRemovalIds() {
+  const pending = new Set();
+  for (const entry of await getSyncQueue()) {
+    if (entry.type !== 'notes.remove' || entry.status === 'synced') continue;
+    pending.add(entry.localId);
+    pending.add(await mappedId(entry.localId));
+  }
+  return pending;
+}
+
 async function queueNote(type, id, payload) {
   if (isGuest() || !getStoredToken()) return;
   const operationId = `${type}:${id}:${Date.now()}`;
@@ -100,7 +110,10 @@ export const realNotesApi = {
   },
   async list(filters = {}) {
     const response = await apiClient.get('/notes', { params: filters });
-    const items = await Promise.all(itemsFrom(response).map(saveServerNote));
+    const pendingRemovals = await pendingRemovalIds();
+    const items = await Promise.all(itemsFrom(response)
+      .filter((note) => !pendingRemovals.has(note.id))
+      .map(saveServerNote));
     const localPending = (await listLocalNotes({ search: filters.search, topic: filters.topic, page: 1, limit: 1000 }))
       .items.filter((note) => note.syncStatus === 'pending' || note.syncStatus === 'failed')
       .filter((note) => !items.some((item) => item.id === note.id));
@@ -118,7 +131,13 @@ export const realNotesApi = {
     };
   },
   async get(id) {
-    const response = await apiClient.get(`/notes/${encodeURIComponent(await mappedId(id))}`);
+    const remoteId = await mappedId(id);
+    if ((await pendingRemovalIds()).has(remoteId)) {
+      const error = new Error('Note not found.');
+      error.status = 404;
+      throw error;
+    }
+    const response = await apiClient.get(`/notes/${encodeURIComponent(remoteId)}`);
     const note = await saveServerNote(noteFrom(response));
     if (isLocalId(id)) {
       await saveLocalNote({ ...note, id, serverId: note.id });
@@ -136,9 +155,16 @@ export const realNotesApi = {
     return saveServerNote(note);
   },
   async remove(id) {
-    await apiClient.delete(`/notes/${encodeURIComponent(await mappedId(id))}`);
+    const remoteId = await mappedId(id);
+    try {
+      await apiClient.delete(`/notes/${encodeURIComponent(remoteId)}`);
+    } catch (error) {
+      if (error?.status !== 404) throw error;
+    }
+    await cancelQueuedNote(id);
     await deleteRecord('notes', id);
     await deleteRecord('notes', `draft:${id}`);
+    await deleteRecord('settings', `note-map:${id}`);
     return { id };
   },
 };
@@ -157,6 +183,14 @@ async function localList(filters) {
 
 async function call(method, args) {
   if (shouldUseLocal()) {
+    if (method === 'remove' && !isGuest() && getStoredToken() && import.meta.env.VITE_USE_MOCK !== 'true') {
+      try {
+        return await realNotesApi.remove(args[0]);
+      } catch (error) {
+        if (!shouldFallback(error)) throw error;
+        return removeLocal(args[0]);
+      }
+    }
     if (method === 'create') return createLocal(args[0]);
     if (method === 'list') return localList(args[0]);
     if (method === 'get') return getLocalNote(args[0]);

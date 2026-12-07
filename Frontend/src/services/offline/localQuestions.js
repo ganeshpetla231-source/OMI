@@ -1,8 +1,17 @@
 import seedQuestions from '../../assets/seed/questions.en.json';
+import communicationQuestions from '../../assets/seed/questions.communication.en.json';
+import questionBankQuestions from '../../assets/seed/questions.bank.en.json';
+import localizedQuestions from '../../assets/seed/questions.localized.json';
 import { deleteRecord, getAllRecords, getRecord, putRecord } from './db';
 import { chooseRandomQuestions, filterQuestions, paginateQuestions, uniqueQuestionValues } from '../../utils/questionData';
 
-const SEED_VERSION = 4;
+const SEED_VERSION = 6;
+const skillOptions = uniqueQuestionValues(questionBankQuestions, 'skill');
+const difficultyAliases = { beginner: 'easy', intermediate: 'medium', advanced: 'hard' };
+const bundledQuestions = [...seedQuestions, ...communicationQuestions, ...questionBankQuestions, ...localizedQuestions].map((question) => ({
+  ...question,
+  difficulty: difficultyAliases[question.difficulty] || question.difficulty,
+}));
 
 let initializationPromise;
 
@@ -17,10 +26,18 @@ function toMetadata(questionList) {
 export async function initializeQuestionCache() {
   if (!initializationPromise) {
     initializationPromise = (async () => {
+      const clearedMarker = await getRecord('meta', 'questionCacheCleared');
+      if (clearedMarker?.value === true) return;
       const seedMarker = await getRecord('meta', 'seedVersion');
       if (seedMarker?.value === SEED_VERSION && (await getAllRecords('questions')).length) return;
-      for (const question of seedQuestions) await putRecord('questions', question);
-      const metadata = toMetadata(seedQuestions);
+      const cachedQuestions = await getAllRecords('questions');
+      for (const question of cachedQuestions) {
+        if (question.source === 'seed' && / Consider this for the .+ role\.$/u.test(question.text || '')) {
+          await deleteRecord('questions', question.id);
+        }
+      }
+      for (const question of bundledQuestions) await putRecord('questions', question);
+      const metadata = toMetadata(bundledQuestions);
       for (const [key, items] of Object.entries(metadata)) await putRecord('meta', { key, items });
       await putRecord('meta', { key: 'seedVersion', value: SEED_VERSION });
     })().catch((error) => {
@@ -42,6 +59,17 @@ export async function cacheQuestions(questionList) {
   const allQuestions = await getAllRecords('questions');
   const metadata = toMetadata(allQuestions);
   for (const [key, items] of Object.entries(metadata)) await putRecord('meta', { key, items });
+}
+
+export async function clearLocalQuestionCache() {
+  for (const store of ['questions', 'meta']) {
+    for (const record of await getAllRecords(store)) {
+      const key = record.id ?? record.key;
+      if (key !== undefined) await deleteRecord(store, key);
+    }
+  }
+  await putRecord('meta', { key: 'questionCacheCleared', value: true });
+  initializationPromise = null;
 }
 
 export async function removeCachedQuestion(id) {
@@ -104,10 +132,7 @@ export async function getLocalRoles(category) {
 }
 
 export async function getLocalSkills({ category, jobRole } = {}) {
-  const cached = await getRecord('meta', `skills:${category || '*'}:${jobRole || '*'}`);
-  if (cached?.items?.length) return cached.items;
-  const skills = await readQuestionOptions('skills', 'skill');
-  if (!category && !jobRole) return skills;
+  if (!category && !jobRole) return skillOptions;
   const questions = await listLocalQuestions({ category, jobRole, limit: Number.MAX_SAFE_INTEGER });
-  return uniqueQuestionValues(questions.items, 'skill');
+  return skillOptions.filter((skill) => questions.items.some((question) => question.skill === skill));
 }

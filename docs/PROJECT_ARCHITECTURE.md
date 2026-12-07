@@ -16,7 +16,7 @@ The interview setup and communication-practice page both create normal interview
 
 Offline interviews and answers use IndexedDB through `src/services/offline/db.js`. `localInterviewStore.js` selects questions and saves snapshots; `localScorer.js` evaluates answers and aggregates local reports; `syncQueue.js` retries eligible account operations. Guests remain local. The daily communication streak is stored in the scoped `settings` object store.
 
-`src/assets/seed/questions.en.json` is the local English question bank. If seed content changes, increment the question-cache seed version in `src/services/offline/localQuestions.js` so existing browsers receive the additions.
+`src/assets/seed/questions.bank.en.json` is the shared English bank used by both the offline frontend and backend seeder; `questions.localized.json` supplies Telugu and Hindi questions. The older `questions.en.json` and `questions.communication.en.json` files continue to provide the existing local practice content. If offline seed content changes, increment the question-cache seed version in `src/services/offline/localQuestions.js` so existing browsers receive the additions.
 
 ## Validation and testing
 

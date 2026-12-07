@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
-import { createInterviewStorage } from '../server/storage.js';
+import { createDocumentStorage, createInterviewStorage } from '../server/storage.js';
 
 async function withServer(app, run) {
   const server = await new Promise((resolve) => {
@@ -65,6 +65,86 @@ test('empty PDFs return an explicit client error', async () => {
     assert.equal(response.status, 400);
     assert.equal((await response.json()).error.code, 'EMPTY_PDF');
   });
+});
+
+test('interviewer warmup prepares the explicitly selected local model', async () => {
+  let preparedModel = '';
+  const app = createApp({
+    interviewer: {
+      listModels: async () => ({ models: [], recommendedModel: null, fallbackModel: null, visionModel: null }),
+      prepareModel: async (model) => {
+        preparedModel = model;
+        return { model };
+      },
+    },
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/interviewer/warmup`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'qwen3:4b' }),
+    });
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { model: 'qwen3:4b' });
+    assert.equal(preparedModel, 'qwen3:4b');
+  });
+});
+
+test('deleting a PDF removes its upload, metadata, and indexed page chunks', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'omi-document-delete-test-'));
+  const uploadDirectory = path.join(root, 'uploads');
+  const storage = createDocumentStorage(path.join(root, 'data', 'documents.json'));
+  const id = 'document-to-delete';
+  const uploadPath = path.join(uploadDirectory, `${id}.pdf`);
+  const pagePath = path.join(root, 'data', 'document-pages', id, 'page-00000001.json');
+  const document = { id, name: 'notes.pdf', pageFiles: true, chunkCount: 1 };
+  await fs.mkdir(uploadDirectory, { recursive: true });
+  await fs.writeFile(uploadPath, '%PDF-1.7');
+  await storage.save(document);
+  await storage.savePageChunks(id, 1, [{ id: 'chunk-1', text: 'Local page text', pages: [1], embedding: [1, 0] }]);
+  const app = createApp({
+    documentStorage: storage,
+    documentProcessor: { enqueue: async () => {} },
+    uploadDirectory,
+  });
+
+  try {
+    await withServer(app, async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/documents/${id}`, { method: 'DELETE' });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { deleted: true });
+      assert.deepEqual(await storage.list(), []);
+      await assert.rejects(fs.access(uploadPath), { code: 'ENOENT' });
+      await assert.rejects(fs.access(pagePath), { code: 'ENOENT' });
+    });
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('delete all local PDFs removes every stored document', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'omi-document-delete-all-test-'));
+  const storage = createDocumentStorage(path.join(root, 'data', 'documents.json'));
+  await storage.save({ id: 'first', name: 'first.pdf' });
+  await storage.save({ id: 'second', name: 'second.pdf' });
+  const app = createApp({
+    documentStorage: storage,
+    documentProcessor: { enqueue: async () => {} },
+    uploadDirectory: path.join(root, 'uploads'),
+  });
+
+  try {
+    await withServer(app, async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/documents`, { method: 'DELETE' });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { deleted: 2 });
+      assert.deepEqual(await storage.list(), []);
+    });
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
 
 test('multipart PDF uploads stream to disk and queue local processing', async () => {
@@ -144,11 +224,14 @@ test('local speech routes transcribe WAV uploads and return Piper WAV audio', as
   wav.writeUInt32LE(36, 4);
   wav.write('WAVE', 8, 'ascii');
   let transcribeCalls = 0;
+  let transcriptionOptions;
   let synthesizedText = '';
   const app = createApp({
     speech: {
-      transcribe: async (filePath) => {
+      capabilities: async () => ({ transcription: true, synthesis: true }),
+      transcribe: async (filePath, options) => {
         transcribeCalls += 1;
+        transcriptionOptions = options;
         assert.equal((await fs.readFile(filePath)).toString('ascii', 0, 4), 'RIFF');
         return 'Local transcript';
       },
@@ -164,8 +247,16 @@ test('local speech routes transcribe WAV uploads and return Piper WAV audio', as
 
   try {
     await withServer(app, async (baseUrl) => {
+      const healthResponse = await fetch(`${baseUrl}/api/speech/health`);
+      assert.deepEqual(await healthResponse.json(), {
+        transcription: true,
+        synthesis: true,
+        maxSegmentMb: 100,
+      });
       const form = new FormData();
       form.append('audio', new Blob([wav], { type: 'audio/wav' }), 'voice.wav');
+      form.append('language', 'English');
+      form.append('prompt', 'JavaScript, array methods, for loop');
       const transcriptionResponse = await fetch(`${baseUrl}/api/speech/transcribe`, {
         method: 'POST',
         body: form
@@ -173,6 +264,10 @@ test('local speech routes transcribe WAV uploads and return Piper WAV audio', as
       assert.equal(transcriptionResponse.status, 200);
       assert.deepEqual(await transcriptionResponse.json(), { transcript: 'Local transcript' });
       assert.equal(transcribeCalls, 1);
+      assert.deepEqual(transcriptionOptions, {
+        language: 'English',
+        prompt: 'JavaScript, array methods, for loop'
+      });
       assert.deepEqual(await fs.readdir(speechUploadDirectory), []);
 
       const invalidForm = new FormData();
@@ -207,15 +302,18 @@ test('Q&A streams grounded text and the retrieved PDF page numbers', async () =>
     chunks: [{ id: 'chunk-1', text: 'Use examples to make an answer concrete.', pages: [3], embedding: [1, 0] }]
   };
   const streamedMessages = [];
+  let streamOptions;
   const app = createApp({
     ollama: {
       chatModel: 'qwen3:4b',
       embeddingModel: 'nomic-embed-text',
       requireModel: async () => {},
       embed: async () => [[1, 0]],
-      streamChat: async (messages, onToken) => {
+      streamChat: async (messages, onToken, options) => {
         streamedMessages.push(messages);
+        streamOptions = options;
         onToken('A concise answer.');
+        return { loadDurationNs: 10_000_000, promptEvalDurationNs: 20_000_000, evalDurationNs: 30_000_000, totalDurationNs: 60_000_000 };
       }
     },
     documentStorage: {
@@ -235,8 +333,22 @@ test('Q&A streams grounded text and the retrieved PDF page numbers', async () =>
     assert.match(body, /event: token/);
     assert.match(body, /A concise answer/);
     assert.match(body, /"pages":\[3\]/);
+    assert.match(body, /event: timings/u);
+    assert.match(body, /"modelLoadMs":10/u);
+    assert.deepEqual(streamOptions, {
+      options: { num_predict: 192 },
+      keepAlive: '30m',
+      format: {
+        type: 'object',
+        properties: { answer: { type: 'string' } },
+        required: ['answer'],
+        additionalProperties: false
+      },
+      jsonField: 'answer'
+    });
     assert.match(streamedMessages[0][1].content, /PDF page 3/);
-    assert.match(streamedMessages[0][0].content, /using only the supplied PDF excerpts/u);
+    assert.match(streamedMessages[0][0].content, /Return a JSON object/u);
+    assert.match(streamedMessages[0][0].content, /Do not include analysis, reasoning, planning/u);
     assert.match(streamedMessages[0][0].content, /Do not add general knowledge/u);
   });
 });
@@ -298,6 +410,41 @@ test('Q&A without a PDF requests and labels general knowledge', async () => {
     });
     assert.match(await response.text(), /General answer/);
     assert.match(prompt, /may be wrong/i);
+  });
+});
+
+test('local question generation passes story and previous-answer context to Ollama', async () => {
+  let prompt = '';
+  const app = createApp({
+    ollama: {
+      chat: async (messages) => {
+        prompt = messages[1].content;
+        return JSON.stringify({ question: "Which detail changed the team's plan?" });
+      },
+      embed: async (texts) => texts.map((text) => (text.includes('Which detail') ? [1, 0] : [0, 1])),
+    },
+    documentStorage: { list: async () => [] },
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/questions/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        topic: 'Active listening',
+        difficulty: 'beginner',
+        language: 'en',
+        activityType: 'active-listening',
+        sourceText: 'A team changed its plan after a customer reported a delay.',
+        previousAnswer: 'The customer said the delivery was late.',
+        askedQuestions: ['What did the customer report?'],
+      }),
+    });
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { question: "Which detail changed the team's plan?" });
+    assert.match(prompt, /The customer said the delivery was late/u);
+    assert.match(prompt, /A team changed its plan/u);
   });
 });
 

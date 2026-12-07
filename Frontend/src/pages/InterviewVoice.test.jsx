@@ -13,9 +13,6 @@ const { synthesizeLocalSpeech, transcribeRecordedAudio } = vi.hoisted(() => ({
   transcribeRecordedAudio: vi.fn(),
 }));
 vi.mock('../services/localSpeechApi', () => ({ synthesizeLocalSpeech, transcribeRecordedAudio }));
-vi.mock('../utils/recordedAudio', () => ({
-  convertRecordedAudioToWav: vi.fn(async (blob) => blob),
-}));
 vi.mock('../services/api/interviewsApi', () => ({
   interviewsApi: {
     get: vi.fn(),
@@ -56,27 +53,41 @@ const interview = {
 };
 
 let originalMediaDevices;
-let recorder;
+let processor;
 let audio;
 
-class MockMediaRecorder {
-  static isTypeSupported = () => true;
+function createAudioNode() {
+  return {
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    gain: { value: 1 },
+    onaudioprocess: null,
+  };
+}
 
-  constructor(_stream, options) {
-    recorder = this;
-    this.mimeType = options?.mimeType || 'audio/webm';
-    this.state = 'inactive';
+class MockAudioContext {
+  constructor() {
+    this.sampleRate = 48000;
+    this.state = 'running';
+    this.destination = createAudioNode();
   }
 
-  start() {
-    this.state = 'recording';
+  resume = vi.fn(async () => {});
+
+  createMediaStreamSource() {
+    return createAudioNode();
   }
 
-  stop() {
-    this.state = 'inactive';
-    this.ondataavailable?.({ data: new Blob(['recorded audio'], { type: this.mimeType }) });
-    this.onstop?.();
+  createScriptProcessor() {
+    processor = createAudioNode();
+    return processor;
   }
+
+  createGain = vi.fn(() => createAudioNode());
+
+  close = vi.fn(async () => {
+    this.state = 'closed';
+  });
 }
 
 class MockAudio {
@@ -110,15 +121,14 @@ describe('voice interview flow', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
-    recorder = null;
+    processor = null;
     audio = null;
     originalMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }) },
     });
-    vi.stubGlobal('MediaRecorder', MockMediaRecorder);
-    vi.stubGlobal('AudioContext', function AudioContext() {});
+    vi.stubGlobal('AudioContext', MockAudioContext);
     vi.stubGlobal('Audio', MockAudio);
     vi.stubGlobal('URL', {
       createObjectURL: vi.fn(() => 'blob:local-speech'),
@@ -155,10 +165,18 @@ describe('voice interview flow', () => {
     await act(async () => { audio.onended(); });
     await waitFor(() => expect(startButton).toBeEnabled());
     fireEvent.click(startButton);
-    await waitFor(() => expect(recorder?.state).toBe('recording'));
+    await waitFor(() => expect(processor?.onaudioprocess).toEqual(expect.any(Function)));
+    const samples = new Float32Array(48_000).fill(0.25);
+    act(() => {
+      processor.onaudioprocess({
+        inputBuffer: { getChannelData: vi.fn(() => samples) },
+        outputBuffer: { getChannelData: vi.fn(() => new Float32Array(samples.length)) },
+      });
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
     expect(await screen.findByLabelText('Your answer')).toHaveValue('I planned the work and solved it.');
+    expect(transcribeRecordedAudio.mock.calls[0][0].type).toBe('audio/wav');
     fireEvent.click(screen.getByRole('button', { name: 'Submit & next' }));
 
     await waitFor(() => expect(answersApi.submit).toHaveBeenCalledWith(

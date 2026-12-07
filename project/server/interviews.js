@@ -85,7 +85,7 @@ async function repeatsAskedQuestion(ollama, question, askedQuestions, coverageCo
   if (askedQuestions.some((item) => normalizeQuestion(item) === normalized)) return true;
   if (askedQuestions.length === 0 || typeof ollama.embed !== 'function') return false;
 
-  const recentQuestions = askedQuestions.slice(-12);
+  const recentQuestions = askedQuestions;
   const embeddings = await ollama.embed([question, ...recentQuestions]);
   if (
     !Array.isArray(embeddings)
@@ -353,8 +353,11 @@ export function buildReport(interview) {
 export async function generateQuestion(ollama, {
   topic,
   difficulty,
+  language = 'en',
   sourceText = '',
   askedQuestions = [],
+  previousAnswer = '',
+  activityType = '',
   coveredTopics = [],
   weakAreas = [],
   round = 1,
@@ -366,13 +369,17 @@ export async function generateQuestion(ollama, {
   const messages = [
     {
       role: 'system',
-      content: 'Create exactly one short interview question in one sentence, no more than 25 words. Match the requested difficulty and topic and use reference excerpts when supplied. Ask about one concept only. No examples, second requests, introductions, numbering, role labels, emoji, or extra questions.'
+      content: activityType === 'active-listening'
+        ? "You are running an active-listening exercise based on a short story in the reference excerpt. Ask exactly one concise question in one sentence and no more than 25 words about a specific story detail that has not already been asked. Use the candidate's previous answer, when present, to choose a useful follow-up about a different detail. Do not repeat the story, reveal the answer, or ask general interview questions. No introductions, numbering, role labels, emoji, or extra questions."
+        : 'Create exactly one short interview question in one sentence, no more than 25 words. Match the requested difficulty and topic and use reference excerpts when supplied. When a previous answer is provided, ask a meaningful follow-up that probes an uncovered detail, rationale, or result. Ask about one concept only. No examples, second requests, introductions, numbering, role labels, emoji, or extra questions.'
     },
     {
       role: 'user',
       content: [
         `Topic: ${topic}`,
         `Difficulty: ${difficulty}`,
+        `Output language: ${language}`,
+        previousAnswer ? `Candidate's previous answer:\n${previousAnswer.slice(0, 2000)}` : '',
         `Interview round: ${round}`,
         `Coverage complete: ${coverageComplete ? 'yes' : 'no'}`,
         sourceText ? `Reference excerpts:\n${sourceText}` : '',

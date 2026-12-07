@@ -104,7 +104,7 @@ function ChoiceCard({ selected, disabled, icon: Icon, title, description, onClic
       disabled={disabled}
       onClick={onClick}
       aria-pressed={selected}
-      className={`flex min-h-32 flex-col items-start rounded-xl border p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${selected ? 'border-primary bg-primary-light dark:bg-indigo-950' : 'border-slate-200 bg-white hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900'}`}
+      className={`flex min-h-32 flex-col items-start rounded-xl border p-4 text-left backdrop-blur-md transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${selected ? 'border-primary bg-primary-light/85 dark:bg-indigo-950/85' : 'border-white/30 bg-white/45 hover:border-white/60 dark:border-white/10 dark:bg-slate-900/45'}`}
     >
       {Icon && <Icon aria-hidden="true" className="mb-3 h-5 w-5 text-primary" />}
       <span className="font-semibold">{title}</span>
@@ -567,7 +567,7 @@ export default function InterviewSetupPage() {
                 </>
               )}
             </fieldset>
-            <section aria-label={t('interviewSetup.summary')} className="mt-6 rounded-xl bg-slate-50 p-4 dark:bg-slate-800">
+            <section aria-label={t('interviewSetup.summary')} className="mt-6 rounded-xl bg-white/40 p-4 backdrop-blur-md dark:bg-white/5">
               <h3 className="font-semibold">{t('interviewSetup.reviewChoices')}</h3>
               <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
                 <SummaryItem label={t('interviewSetup.summaryCategory')} value={selectedCategory?.label || t(`questionBank.categories.${form.category}`)} />

@@ -1,12 +1,13 @@
 import { apiClient } from './client';
 import {
+  getInterviewIdMapping,
   getLocalReport,
   listLocalReports,
   removeLocalInterviewData,
   saveLocalReport,
 } from '../offline/localInterviewStore';
 import { GUEST_MODE_KEY, getStoredToken } from '../../utils/authStorage';
-import { cancelQueuedInterview, enqueueSyncOperation } from '../offline/syncQueue';
+import { cancelQueuedInterview, enqueueSyncOperation, getSyncQueue } from '../offline/syncQueue';
 import { normalizePagination } from './pagination';
 
 function filenameFromContentDisposition(header) {
@@ -60,6 +61,23 @@ function reportItems(response) {
   const payload = response.data;
   const items = Array.isArray(payload) ? payload : payload?.items || payload?.reports || [];
   return items.map(reportWithInterviewId);
+}
+
+async function pendingDeletedInterviewIds() {
+  const pending = new Set();
+  for (const entry of await getSyncQueue()) {
+    if (entry.type !== 'interview.remove' || entry.status === 'synced') continue;
+    pending.add(entry.localId);
+    if (localReportId(entry.localId)) {
+      const serverId = await getInterviewIdMapping(entry.localId);
+      if (serverId) pending.add(serverId);
+    }
+  }
+  return pending;
+}
+
+function withoutPendingDeletes(reports, pending) {
+  return reports.filter((report) => !pending.has(report.interviewId));
 }
 
 function filteredReports(items, filters) {
@@ -191,11 +209,17 @@ const realReportsApi = {
     const limit = Math.min(100, Math.max(1, Number(filters.limit) || 20));
     if (!hasReportFilters(filters)) {
       const response = await apiClient.get('/reports', { params: { page, limit } });
-      const items = reportItems(response);
+      const allItems = reportItems(response);
+      const items = withoutPendingDeletes(allItems, await pendingDeletedInterviewIds());
       await Promise.all(items.map(cacheReport));
+      const serverPagination = response.pagination || response.data?.pagination || {};
+      const pagination = {
+        ...serverPagination,
+        total: Math.max(0, Number(serverPagination.total ?? allItems.length) - allItems.length + items.length),
+      };
       return {
         items,
-        pagination: normalizePagination(response.pagination || response.data?.pagination, {
+        pagination: normalizePagination(pagination, {
           page,
           limit,
           total: items.length,
@@ -216,8 +240,9 @@ const realReportsApi = {
         || (items.length === 100 ? currentPage + 1 : currentPage);
       currentPage += 1;
     }
-    await Promise.all(allItems.map(cacheReport));
-    const filtered = filteredReports(allItems, filters);
+    const visibleItems = withoutPendingDeletes(allItems, await pendingDeletedInterviewIds());
+    await Promise.all(visibleItems.map(cacheReport));
+    const filtered = filteredReports(visibleItems, filters);
     const pages = Math.ceil(filtered.length / limit);
     const selectedPage = pages ? Math.min(page, pages) : 1;
     return {
@@ -237,6 +262,11 @@ const realReportsApi = {
   async get(id) {
     const response = await apiClient.get(`/reports/${encodeURIComponent(id)}`);
     const report = reportWithInterviewId(response.data?.report || response.data);
+    if ((await pendingDeletedInterviewIds()).has(report.interviewId)) {
+      const error = new Error('Report not found.');
+      error.status = 404;
+      throw error;
+    }
     await cacheReport(report);
     return { report, offline: false };
   },
@@ -305,23 +335,34 @@ const localReportsApi = {
     const reports = await listLocalReports();
     return { ...buildProgress(reports, filters.period), offline: true };
   },
-  async remove(id) {
+  async remove(id, { deferServerDelete = false } = {}) {
     const { report } = await this.get(id);
+    const mappedInterviewId = localReportId(report.interviewId)
+      ? await getInterviewIdMapping(report.interviewId)
+      : null;
+    const serverInterviewId = mappedInterviewId || (!localReportId(report.interviewId) ? report.interviewId : null);
+    const shouldSync = Boolean(serverInterviewId) && !isGuest() && Boolean(getStoredToken())
+      && import.meta.env.VITE_USE_MOCK !== 'true';
     await cancelQueuedInterview(report.interviewId);
-    if (!localReportId(report.interviewId) && !isGuest() && getStoredToken()
-      && typeof navigator !== 'undefined' && navigator.onLine
-      && import.meta.env.VITE_USE_MOCK !== 'true') {
-      await apiClient.delete(`/interviews/${encodeURIComponent(report.interviewId)}`);
+    if (serverInterviewId && serverInterviewId !== report.interviewId) {
+      await cancelQueuedInterview(serverInterviewId);
+    }
+    if (shouldSync && !deferServerDelete) {
+      try {
+        await apiClient.delete(`/interviews/${encodeURIComponent(serverInterviewId)}`);
+      } catch (error) {
+        if (error?.status !== 404 && !shouldFallback(error)) throw error;
+        if (error?.status !== 404) deferServerDelete = true;
+      }
     }
     await removeLocalInterviewData(report.interviewId, id);
-    if (!localReportId(report.interviewId) && !isGuest() && getStoredToken()
-      && typeof navigator !== 'undefined' && !navigator.onLine) {
-      await enqueueSyncOperation('interview.remove', { localId: report.interviewId }, {
-        localId: report.interviewId,
-        idempotencyKey: `interview.remove:${report.interviewId}`,
+    if (shouldSync && deferServerDelete) {
+      await enqueueSyncOperation('interview.remove', { localId: serverInterviewId }, {
+        localId: serverInterviewId,
+        idempotencyKey: `interview.remove:${serverInterviewId}`,
       });
     }
-    return { id, offline: true };
+    return { id, offline: deferServerDelete };
   },
 };
 
@@ -344,8 +385,8 @@ async function invoke(method, args) {
   try {
     return await selected[method](...args);
   } catch (error) {
-    if (method === 'remove') throw error;
     if (selected === localReportsApi || import.meta.env.VITE_USE_MOCK === 'true' || !shouldFallback(error)) throw error;
+    if (method === 'remove') return localReportsApi.remove(args[0], { deferServerDelete: true });
     return localReportsApi[method](...args);
   }
 }

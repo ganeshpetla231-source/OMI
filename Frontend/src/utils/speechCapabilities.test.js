@@ -5,9 +5,11 @@ import {
 
 describe('speech capabilities', () => {
   it('requires local recording, audio playback, and microphone access but not internet', () => {
+    class AudioContext {}
+    AudioContext.prototype.createMediaStreamSource = () => {};
+    AudioContext.prototype.createScriptProcessor = () => {};
     const scope = {
-      MediaRecorder: function MediaRecorder() {},
-      AudioContext: function AudioContext() {},
+      AudioContext,
       Audio: function Audio() {},
       URL: { createObjectURL() {} },
       navigator: {

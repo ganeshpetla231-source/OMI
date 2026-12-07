@@ -70,6 +70,14 @@ export function createDocumentStorage(file = path.join(config.dataDir, 'document
       await writeJson(file, { documents: next });
       return document;
     },
+    async remove(id) {
+      const documents = await this.list();
+      const document = documents.find((item) => item.id === id);
+      if (!document) return null;
+      await fs.rm(path.join(pageDataDirectory, document.id), { recursive: true, force: true });
+      await writeJson(file, { documents: documents.filter((item) => item.id !== id) });
+      return document;
+    },
     async savePageChunks(id, page, chunks) {
       if (!Number.isInteger(page) || page < 1 || !Array.isArray(chunks)) {
         throw new TypeError('Page chunk data is invalid.');

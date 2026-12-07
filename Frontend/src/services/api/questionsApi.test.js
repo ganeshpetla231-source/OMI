@@ -149,7 +149,8 @@ describe('questionsApi', () => {
     const result = await questionsApi.list({ category: 'coding', page: 1, limit: 20 });
 
     expect(categories.items).toContain('coding');
-    expect(result.items).toHaveLength(12);
+    expect(result.items).toHaveLength(20);
+    expect(result.pagination).toEqual({ page: 1, limit: 20, total: 24, pages: 2 });
     expect(result.items.every((question) => question.category === 'coding')).toBe(true);
   });
 });

@@ -1,0 +1,41 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+
+const projectRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+dotenv.config({ path: path.join(projectRoot, '.env') });
+
+const ollamaUrl = new URL(process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434');
+if (!['localhost', '127.0.0.1', '[::1]'].includes(ollamaUrl.hostname)) {
+  throw new Error('OLLAMA_BASE_URL must point to a local Ollama server.');
+}
+
+function positiveInteger(value, fallback) {
+  const parsed = Number.parseInt(value || '', 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const maxPdfMb = positiveInteger(process.env.MAX_PDF_MB, 500);
+if (maxPdfMb < 500) {
+  throw new Error('MAX_PDF_MB must be at least 500');
+}
+
+export const config = {
+  projectRoot,
+  dataDir: path.join(projectRoot, 'data'),
+  clientBuildDir: path.join(projectRoot, 'client', 'dist'),
+  port: Number(process.env.PORT || 4174),
+  ollamaBaseUrl: ollamaUrl.origin,
+  chatModel: process.env.OLLAMA_CHAT_MODEL || 'qwen3:4b',
+  interviewerModel: process.env.INTERVIEWER_MODEL || process.env.OLLAMA_CHAT_MODEL || 'qwen3:4b',
+  interviewerFallbackModel: process.env.INTERVIEWER_FALLBACK_MODEL || 'qwen2.5:3b',
+  embeddingModel: process.env.OLLAMA_EMBED_MODEL || 'nomic-embed-text',
+  maxPdfMb,
+  maxPdfPages: positiveInteger(process.env.MAX_PDF_PAGES, 2000),
+  maxSpeechSegmentMb: positiveInteger(process.env.MAX_SPEECH_SEGMENT_MB, 100),
+  whisperExecutable: path.resolve(projectRoot, process.env.WHISPER_EXECUTABLE || 'runtime/whisper/whisper-cli.exe'),
+  whisperModel: path.resolve(projectRoot, process.env.WHISPER_MODEL || 'runtime/models/ggml-base.bin'),
+  piperExecutable: path.resolve(projectRoot, process.env.PIPER_EXECUTABLE || 'runtime/piper-venv/Scripts/piper.exe'),
+  piperVoiceModel: path.resolve(projectRoot, process.env.PIPER_VOICE_MODEL || 'runtime/voices/en_US-ljspeech-medium.onnx'),
+  piperVoiceConfig: path.resolve(projectRoot, process.env.PIPER_VOICE_CONFIG || 'runtime/voices/en_US-ljspeech-medium.onnx.json')
+};

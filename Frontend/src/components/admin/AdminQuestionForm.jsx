@@ -302,7 +302,7 @@ export default function AdminQuestionForm({
 
       <Checkbox label={t('admin.activeQuestion')} checked={Boolean(form.isActive)} onChange={(event) => setField('isActive', event.target.checked)} />
 
-      <Card className="bg-slate-50 dark:bg-slate-800">
+      <Card>
         <p className="text-xs font-semibold uppercase tracking-wide text-primary">{t('admin.livePreview')}</p>
         <h3 className="mt-2 font-semibold">{form.text.trim() || t('admin.previewQuestion')}</h3>
         <p className="mt-2 text-sm text-muted dark:text-muted-dark">{form.expectedAnswer.trim() || t('admin.previewAnswer')}</p>

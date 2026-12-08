@@ -1,10 +1,11 @@
 import axios from 'axios';
 import { clearAuth, TOKEN_KEY } from '../../utils/authStorage';
+import { localServiceUrl } from '../../utils/localServiceUrl';
 
 let unauthorizedHandler = null;
 
 export const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '/api',
+  baseURL: localServiceUrl(import.meta.env.VITE_API_URL || '/api'),
   timeout: 15_000,
   headers: { 'Content-Type': 'application/json' },
 });
@@ -16,13 +17,16 @@ export function setUnauthorizedHandler(handler) {
 export function normalizeApiError(error) {
   const status = error.response?.status || 0;
   const body = error.response?.data;
-  const networkError = !error.response;
-  const message = networkError
-    ? 'Unable to reach the server. Check your connection and try again.'
-    : body?.message || 'Something went wrong. Please try again.';
+  const timedOut = error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT';
+  const networkError = !error.response && !timedOut;
+  const message = timedOut
+    ? 'The request timed out while waiting for the local API. Your saved answer is safe; please retry.'
+    : networkError
+      ? `Unable to reach the API at ${apiClient.defaults.baseURL}. Check the backend connection, CORS allowlist, and VITE_API_URL.`
+      : body?.message || 'Something went wrong. Please try again.';
   const normalized = new Error(message);
   normalized.status = status;
-  normalized.code = networkError ? 'NETWORK_ERROR' : body?.code || 'API_ERROR';
+  normalized.code = timedOut ? 'REQUEST_TIMEOUT' : networkError ? 'NETWORK_ERROR' : body?.code || 'API_ERROR';
   normalized.errors = Array.isArray(body?.errors) ? body.errors : [];
   return normalized;
 }

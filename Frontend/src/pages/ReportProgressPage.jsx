@@ -11,6 +11,17 @@ import { buildReportsCsv, saveBlob } from '../utils/reportUtils';
 const ReportProgressChart = lazy(() => import('../components/reports/ReportProgressChart')
   .then((module) => ({ default: module.ReportProgressChart })));
 
+async function listAllReports() {
+  const first = await reportsApi.list({ page: 1, limit: 100 });
+  const reports = [...(first.items || [])];
+  const pages = Math.min(1000, Number(first.pagination?.pages) || 1);
+  for (let page = 2; page <= pages; page += 1) {
+    const result = await reportsApi.list({ page, limit: 100 });
+    reports.push(...(result.items || []));
+  }
+  return reports;
+}
+
 export default function ReportProgressPage() {
   const { t } = useTranslation();
   const [reports, setReports] = useState([]);
@@ -19,8 +30,8 @@ export default function ReportProgressPage() {
 
   const load = () => {
     setLoading(true);
-    reportsApi.list({ page: 1, limit: 1000 }).then((result) => {
-      setReports(result.items || []);
+    listAllReports().then((items) => {
+      setReports(items);
       setError(null);
     }).catch(setError).finally(() => setLoading(false));
   };
@@ -36,7 +47,7 @@ export default function ReportProgressPage() {
       content: t('reports.csvContent'),
       communication: t('reports.csvCommunication'),
     });
-    saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'talkready-progress.csv');
+    saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'omi-progress.csv');
   };
 
   return (

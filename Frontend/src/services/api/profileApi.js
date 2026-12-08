@@ -7,7 +7,6 @@ import { enqueueSyncOperation } from '../offline/syncQueue';
 function localOnly() {
   return localStorage.getItem(GUEST_MODE_KEY) === 'true'
     || !getStoredToken()
-    || !navigator.onLine
     || import.meta.env.VITE_USE_MOCK === 'true';
 }
 
@@ -58,7 +57,7 @@ export const realProfileApi = {
     return profile;
   },
   async updateSkills(skills) {
-    const profile = profileFrom(await apiClient.put('/profile/skills', { skills }));
+    const profile = profileFrom(await apiClient.put('/profile', { skills }));
     await saveLocalProfile(profile);
     return profile;
   },
@@ -75,9 +74,6 @@ export const realProfileApi = {
 
 async function call(method, args) {
   if (localOnly()) {
-    if (method === 'deleteAccount' && shouldQueueLocalChanges()) {
-      throw new Error('Connect to the internet before deleting your account.');
-    }
     return localCall(method, args, method !== 'get' && method !== 'deleteAccount');
   }
   try {

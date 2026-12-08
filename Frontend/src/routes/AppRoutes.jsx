@@ -10,6 +10,9 @@ import { useTranslation } from '../context/LanguageContext';
 import { AdminRoute, GuestOrAuthRoute, PublicOnlyRoute } from './ProtectedRoute';
 import { initializeQuestionCache } from '../services/offline/localQuestions';
 import { Button } from '../components/ui/Button';
+import { IntroScreen } from '../pages/IntroScreen';
+import { AIInterviewerProvider } from '../context/AIInterviewerContext';
+import { AIInterviewer } from '../components/interviewer/AIInterviewer';
 
 const HomePage = lazy(() => import('../pages/HomePage'));
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
@@ -18,6 +21,7 @@ const QuestionBankPage = lazy(() => import('../pages/QuestionBankPage'));
 const NotesPage = lazy(() => import('../pages/NotesPage'));
 const ResumePage = lazy(() => import('../pages/ResumePage'));
 const InterviewSetupPage = lazy(() => import('../pages/InterviewSetupPage'));
+const OfflineInterviewCoachPage = lazy(() => import('../pages/OfflineInterviewCoachPage'));
 const InterviewReadinessPage = lazy(() => import('../pages/InterviewReadinessPage'));
 const InterviewPage = lazy(() => import('../pages/InterviewPage'));
 const ReportHistoryPage = lazy(() => import('../pages/ReportHistoryPage'));
@@ -43,18 +47,30 @@ function PageFallback() {
   );
 }
 
-function HomeRoute() {
-  const { isAuthenticated, isGuest } = useAuth();
-  return isAuthenticated || isGuest
+export function HomeRoute() {
+  const { isAuthenticated } = useAuth();
+  const [introComplete, setIntroComplete] = useState(false);
+  if (!introComplete) return <IntroScreen onComplete={() => setIntroComplete(true)} />;
+  return isAuthenticated
     ? <AppLayout><DashboardPage /></AppLayout>
-    : <PublicLayout><HomePage /></PublicLayout>;
+    : (
+      <AIInterviewerProvider>
+        <PublicLayout><HomePage /></PublicLayout>
+        <AIInterviewer />
+      </AIInterviewerProvider>
+    );
 }
 
 function QuestionBankRoute() {
   const { isAuthenticated, isGuest } = useAuth();
   return isAuthenticated || isGuest
     ? <AppLayout><QuestionBankPage /></AppLayout>
-    : <PublicLayout><QuestionBankPage /></PublicLayout>;
+    : (
+      <AIInterviewerProvider>
+        <PublicLayout><QuestionBankPage /></PublicLayout>
+        <AIInterviewer />
+      </AIInterviewerProvider>
+    );
 }
 
 function AuthBootstrap() {
@@ -115,6 +131,8 @@ export function AppRoutes() {
             <Route path={ROUTES.NOTES} element={<GuestOrAuthRoute><AppLayout><NotesPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.RESUME} element={<GuestOrAuthRoute><AppLayout><ResumePage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.INTERVIEW_SETUP} element={<GuestOrAuthRoute><AppLayout><InterviewSetupPage /></AppLayout></GuestOrAuthRoute>} />
+            <Route path={ROUTES.OFFLINE_COACH} element={<GuestOrAuthRoute><AppLayout><OfflineInterviewCoachPage /></AppLayout></GuestOrAuthRoute>} />
+            <Route path="/interview/offline" element={<GuestOrAuthRoute><AppLayout><OfflineInterviewCoachPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.INTERVIEW_CHECK} element={<GuestOrAuthRoute><AppLayout><InterviewReadinessPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.INTERVIEW} element={<GuestOrAuthRoute><AppLayout><InterviewPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.REPORTS} element={<GuestOrAuthRoute><AppLayout><ReportHistoryPage /></AppLayout></GuestOrAuthRoute>} />

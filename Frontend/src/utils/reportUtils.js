@@ -41,11 +41,11 @@ export function buildReportsCsv(reports, labels = {}) {
 }
 
 export function reportFilename(report) {
-  const safeTitle = String(report?.title || 'talkready-report')
+  const safeTitle = String(report?.title || 'omi-report')
     .normalize('NFKD')
     .replace(/[^\w.-]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 60) || 'talkready-report';
+    .slice(0, 60) || 'omi-report';
   return `${safeTitle}.pdf`;
 }
 

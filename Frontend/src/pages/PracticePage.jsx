@@ -8,12 +8,13 @@ import { ErrorState } from '../components/ui/ErrorState';
 import { Skeleton } from '../components/ui/Skeleton';
 import { useTranslation } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { interviewsApi } from '../services/api/interviewsApi';
 import { questionsApi } from '../services/api/questionsApi';
+import { listLocalQuestions } from '../services/offline/localQuestions';
 import { getDailyPracticeStreak } from '../services/offline/dailyPractice';
 import { saveInterviewSnapshot } from '../services/offline/localInterviewStore';
 import { getSpeechCapabilities } from '../utils/speechCapabilities';
+import { getLocalSpeechCapabilities } from '../services/localSpeechApi';
 import { Category, Difficulty, Language } from '../config/constants';
 
 const DRILLS = [
@@ -26,6 +27,7 @@ const DRILLS = [
 
 async function loadCommunicationQuestions() {
   const items = [];
+  let apiError = null;
   let page = 1;
   let pages = 1;
   while (page <= pages && page <= 50) {
@@ -36,10 +38,21 @@ async function loadCommunicationQuestions() {
       limit: 100,
     });
     items.push(...(result.items || []));
-    pages = Math.max(1, Number(result.pagination?.pages) || 1);
+    apiError = apiError || result.apiError || null;
+    pages = Math.max(1, Number(result.pagination?.pages ?? result.pagination?.totalPages) || 1);
     page += 1;
   }
-  return items.filter((question) => question.isActive !== false);
+  const saved = await listLocalQuestions({
+    category: Category.COMMUNICATION,
+    language: Language.ENGLISH,
+    page: 1,
+    limit: 1000,
+  });
+  const merged = new Map([...saved.items, ...items].map((question) => [question.id, question]));
+  return {
+    items: [...merged.values()].filter((question) => question.isActive !== false),
+    apiError,
+  };
 }
 
 function todayQuestion(questions, date = new Date()) {
@@ -53,30 +66,51 @@ export default function PracticePage() {
   const { t } = useTranslation();
   const { user, guestProfile } = useAuth();
   const navigate = useNavigate();
-  const online = useOnlineStatus();
   const speechCapabilities = getSpeechCapabilities();
-  const canUseVoice = Boolean(online && speechCapabilities.recognition && speechCapabilities.synthesis && speechCapabilities.microphone);
+  const [localSpeechService, setLocalSpeechService] = useState(null);
+  const canUseVoice = Boolean(
+    speechCapabilities.recognition
+    && speechCapabilities.synthesis
+    && speechCapabilities.microphone
+    && localSpeechService?.transcription
+    && localSpeechService?.synthesis,
+  );
   const [mode, setMode] = useState('text');
   const [questions, setQuestions] = useState([]);
   const [streak, setStreak] = useState({ streakCount: 0, lastCompletedDate: null });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [apiError, setApiError] = useState(null);
   const [startError, setStartError] = useState(null);
   const [storageError, setStorageError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
   const [starting, setStarting] = useState(null);
 
+  useEffect(() => {
+    let active = true;
+    getLocalSpeechCapabilities()
+      .then((capabilities) => {
+        if (active) setLocalSpeechService(capabilities);
+      })
+      .catch(() => {
+        if (active) setLocalSpeechService({ transcription: false, synthesis: false });
+      });
+    return () => { active = false; };
+  }, []);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [availableQuestions, savedStreak] = await Promise.all([
+      const [questionResult, savedStreak] = await Promise.all([
         loadCommunicationQuestions(),
         getDailyPracticeStreak(),
       ]);
-      setQuestions(availableQuestions);
+      setQuestions(questionResult.items);
+      setApiError(questionResult.apiError);
       setStreak(savedStreak);
     } catch (loadError) {
+      setApiError(null);
       setError(loadError);
     } finally {
       setLoading(false);
@@ -89,15 +123,15 @@ export default function PracticePage() {
   }, [canUseVoice, mode]);
 
   const daily = useMemo(() => todayQuestion(questions), [questions]);
-  const voiceUnavailable = !online
-    ? t('practice.voiceOffline')
-    : !speechCapabilities.recognition
+  const voiceUnavailable = !speechCapabilities.recognition
       ? t('practice.voiceRecognitionUnavailable')
       : !speechCapabilities.synthesis
         ? t('practice.voiceSynthesisUnavailable')
         : !speechCapabilities.microphone
           ? t('practice.voiceMicrophoneUnavailable')
-          : '';
+          : !localSpeechService?.transcription || !localSpeechService?.synthesis
+            ? t('practice.voiceServiceUnavailable')
+            : '';
 
   const startDrill = async (drill) => {
     const question = drill.id === 'daily'
@@ -118,17 +152,13 @@ export default function PracticePage() {
     try {
       const interview = await interviewsApi.create({
         category: Category.COMMUNICATION,
-        jobRole: question.jobRole || '',
         difficulty: question.difficulty || Difficulty.BEGINNER,
+        skills: question.skill ? [question.skill] : undefined,
         mode: selectedMode,
         style: 'friendly',
         language: Language.ENGLISH,
         duration: 5,
-        questionCount: 1,
-        practiceType: 'practice',
-        source: 'bank',
-        skills: question.skill ? [question.skill] : [],
-        preferredQuestionId: question.id,
+        questionCount: 5,
       });
       if (!interview?.id) throw new Error(t('practice.createError'));
       const practiceInterview = { ...interview, practiceDrill: drill.id };
@@ -170,12 +200,13 @@ export default function PracticePage() {
         <Badge tone="primary">{t('practice.streak', { count: streakCount })}</Badge>
       </header>
 
-      <p className="mb-5 rounded-xl border border-slate-200 bg-white p-3 text-sm text-muted dark:border-slate-700 dark:bg-slate-900 dark:text-muted-dark">
+      <p className="glass-panel mb-5 rounded-xl border p-3 text-sm text-muted dark:text-muted-dark">
         {t('practice.promptLanguageNotice')}
       </p>
 
       {storageError && <p role="status" className="mb-4 rounded-lg border border-warning/40 bg-warning-light p-3 text-sm">{t('practice.storageNotice')} {storageError.message}</p>}
       {error && <div role="alert" className="mb-4"><ErrorState title={t('practice.loadError')} message={error.message} retryLabel={t('common.retry')} onRetry={() => setRetryCount((count) => count + 1)} /></div>}
+      {apiError && <p role="status" className="mb-4 rounded-lg border border-warning/40 bg-warning-light p-3 text-sm">{t('practice.apiUnavailable')} {apiError.message}</p>}
       {startError && (
         <div role="alert" className="mb-4 rounded-lg border border-danger/30 bg-danger-light p-3 text-sm text-danger">
           <p>{startError.message}</p>
@@ -222,12 +253,12 @@ export default function PracticePage() {
                   </div>
                 </div>
                 {id === 'daily' && question && (
-                  <blockquote className="mt-4 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800">
+                  <blockquote className="mt-4 rounded-lg bg-white/40 p-3 text-sm backdrop-blur-md dark:bg-white/5">
                     <span className="font-medium">{t('practice.todaysPrompt')} </span>{question.text}
                   </blockquote>
                 )}
                 {question && id !== 'daily' && (
-                  <blockquote className="mt-4 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800">
+                  <blockquote className="mt-4 rounded-lg bg-white/40 p-3 text-sm backdrop-blur-md dark:bg-white/5">
                     <span className="font-medium">{t('practice.prompt')} </span>{question.text}
                   </blockquote>
                 )}

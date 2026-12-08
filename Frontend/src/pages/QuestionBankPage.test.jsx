@@ -8,8 +8,8 @@ import QuestionBankPage from './QuestionBankPage';
 vi.mock('../hooks/useQuestionOptions', () => ({
   useQuestionOptions: () => ({
     categories: { items: ['coding', 'general'], loading: false, error: null, offline: true },
-    roles: { items: ['Backend Developer'], loading: false, error: null, offline: true },
-    skills: { items: ['Arrays'], loading: false, error: null, offline: true },
+    roles: { items: ['Backend Developer', { key: 'web-developer', label: 'Web Developer' }], loading: false, error: null, offline: true },
+    skills: { items: ['Arrays', { key: 'javascript', label: 'JavaScript' }], loading: false, error: null, offline: true },
     retry: vi.fn(),
   }),
 }));
@@ -84,6 +84,43 @@ describe('QuestionBankPage', () => {
     expect(questionsApi.random).toHaveBeenCalledWith(expect.objectContaining({ count: 1 }));
   });
 
+  it('renders sample answers, interviewer key points, and follow-up prompts', async () => {
+    questionsApi.getById.mockResolvedValueOnce({
+      item: {
+        ...question,
+        sampleAnswer: 'I clarified the goal, tested a small change, and shared the result.',
+        keyPoints: ['Clarify the goal', 'Test the approach', 'Explain the outcome'],
+        followUps: ['What would you improve next time?'],
+      },
+      offline: true,
+    });
+
+    renderQuestionBank();
+    await screen.findByText(question.text);
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
+
+    expect(await screen.findByText(/I clarified the goal/)).toBeInTheDocument();
+    expect(screen.getByText('Key points')).toBeInTheDocument();
+    expect(screen.getByText('Test the approach')).toBeInTheDocument();
+    expect(screen.getByText('Follow-up questions')).toBeInTheDocument();
+    expect(screen.getByText('What would you improve next time?')).toBeInTheDocument();
+  });
+
+  it('shows the API failure cause when saved questions are used as fallback', async () => {
+    questionsApi.list.mockResolvedValue({
+      items: [question],
+      pagination: { page: 1, limit: 8, total: 1, pages: 1 },
+      offline: true,
+      apiError: new Error('Backend laptop is unreachable.'),
+    });
+
+    renderQuestionBank();
+
+    expect(await screen.findByText(/The API could not be reached/)).toHaveTextContent(
+      'The API could not be reached; showing saved data instead: Backend laptop is unreachable.',
+    );
+  });
+
   it('maps category filters into question requests and forwards them to interview setup', async () => {
     renderQuestionBank();
     await screen.findByText(question.text);
@@ -107,5 +144,43 @@ describe('QuestionBankPage', () => {
       language: '',
       skills: ['Arrays'],
     }));
+  });
+
+  it('uses the role and skill labels as filter values and shows translated difficulty labels', async () => {
+    renderQuestionBank();
+    await screen.findByText(question.text);
+
+    fireEvent.change(screen.getByLabelText('Job role'), { target: { value: 'Web Developer' } });
+    fireEvent.change(screen.getByLabelText('Skill'), { target: { value: 'JavaScript' } });
+    fireEvent.change(screen.getByLabelText('Difficulty'), { target: { value: 'medium' } });
+    fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'en' } });
+
+    await waitFor(() => {
+      expect(questionsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({
+        jobRole: 'Web Developer',
+        skill: 'JavaScript',
+        difficulty: 'medium',
+        language: 'en',
+      }));
+    });
+    expect(screen.getByRole('option', { name: 'Easy' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Medium' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Hard' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Random question' }));
+    await waitFor(() => {
+      expect(questionsApi.random).toHaveBeenLastCalledWith(expect.objectContaining({
+        jobRole: 'Web Developer',
+        skill: 'JavaScript',
+        difficulty: 'medium',
+        language: 'en',
+        count: 1,
+      }));
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Practice these filters' }));
+    expect(await screen.findByTestId('setup-state')).toHaveTextContent('"skill":"JavaScript"');
+    expect(screen.getByTestId('setup-state')).toHaveTextContent('"jobRole":"Web Developer"');
+    expect(screen.getByTestId('setup-state')).toHaveTextContent('"difficulty":"medium"');
   });
 });

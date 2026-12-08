@@ -1,8 +1,8 @@
-# TalkReady user manual
+# OMI user manual
 
 ## Start practicing
 
-1. Open TalkReady and choose **Try as guest** or create/sign in to an account.
+1. Open OMI and choose **Try as guest** or create/sign in to an account.
 2. From the dashboard, choose **Start first interview** for a general interview or open **Communication practice** for a focused drill.
 3. In communication practice, choose Text or Voice when voice is supported and online. Select a drill and start its one-question interview.
 4. Review the readiness screen. For voice, test the microphone and speaker when offered; otherwise switch to Text mode.
@@ -24,7 +24,7 @@ Practice questions are currently in English. Changing the UI language does not t
 - Notes can be created and edited offline. Account changes wait in the sync queue until the server is reachable.
 - Resume upload and server-side parsing require an account and internet. The browser validates the file first; the server remains authoritative.
 - The app can use cached questions and local scoring for the core interview flow offline. Local data is stored in this browser profile; clearing browser storage can remove it.
-- Voice recognition is a browser service and may require internet. If it is unsupported or unavailable, use Text mode. TalkReady does not save microphone audio.
+- Voice recognition is a browser service and may require internet. If it is unsupported or unavailable, use Text mode. OMI does not save microphone audio.
 
 ## Settings and account
 

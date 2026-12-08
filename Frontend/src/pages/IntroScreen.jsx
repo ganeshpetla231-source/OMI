@@ -1,0 +1,36 @@
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from '../context/LanguageContext';
+
+export function IntroScreen({ onComplete }) {
+  const { t } = useTranslation();
+  const videoRef = useRef(null);
+  const [playbackError, setPlaybackError] = useState(false);
+  const [videoError, setVideoError] = useState(false);
+
+  useEffect(() => {
+    videoRef.current?.play().catch(() => setPlaybackError(true));
+  }, []);
+
+  return (
+    <main className="fixed inset-0 z-50 flex min-h-screen items-center justify-center bg-black text-white">
+      <video
+        ref={videoRef}
+        src="/omi-intro.mp4"
+        aria-label={t('home.welcomeToOmi')}
+        autoPlay
+        controls
+        playsInline
+        preload="auto"
+        className="h-full w-full object-contain"
+        onPlay={() => setPlaybackError(false)}
+        onEnded={onComplete}
+        onError={() => setVideoError(true)}
+      />
+      {(playbackError || videoError) && (
+        <p role="alert" className="absolute bottom-20 left-4 right-4 mx-auto max-w-xl rounded-lg bg-black/80 p-3 text-center text-sm">
+          {t(videoError ? 'home.introVideoError' : 'home.introPlayError')}
+        </p>
+      )}
+    </main>
+  );
+}

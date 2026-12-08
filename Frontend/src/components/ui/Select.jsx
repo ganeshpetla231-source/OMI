@@ -1,13 +1,13 @@
 import { useId } from 'react';
 import { cn } from '../../utils/cn';
 
-export function Select({ label, error, options = [], id, className, ...props }) {
+export function Select({ label, error, options = [], id, className, labelClassName, ...props }) {
   const generatedId = useId();
   const selectId = id || generatedId;
   const messageId = `${selectId}-message`;
   return (
     <div className="w-full">
-      {label && <label htmlFor={selectId} className="mb-1.5 block text-sm font-medium text-slate-800 dark:text-slate-100">{label}</label>}
+      {label && <label htmlFor={selectId} className={cn('mb-1.5 block text-sm font-medium text-slate-800 dark:text-slate-100', labelClassName)}>{label}</label>}
       <select
         id={selectId}
         aria-invalid={Boolean(error)}

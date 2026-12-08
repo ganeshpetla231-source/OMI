@@ -13,6 +13,8 @@ import { interviewsApi } from '../services/api/interviewsApi';
 import { getInterviewSnapshot } from '../services/offline/localInterviewStore';
 import { ROUTES } from '../config/routes';
 import { getSpeechCapabilities } from '../utils/speechCapabilities';
+import { getLocalSpeechCapabilities } from '../services/localSpeechApi';
+import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 
 function ReadinessItem({ ready, label }) {
   const Icon = ready ? CheckCircle2 : CircleAlert;
@@ -40,9 +42,11 @@ export default function InterviewReadinessPage() {
   const [micStatus, setMicStatus] = useState('idle');
   const [micLevel, setMicLevel] = useState(0);
   const [micError, setMicError] = useState(null);
+  const [localSpeechService, setLocalSpeechService] = useState(null);
   const streamRef = useRef(null);
   const audioContextRef = useRef(null);
   const animationRef = useRef(null);
+  const speechSynthesis = useSpeechSynthesis({ language: interview?.language || 'en' });
 
   const loadInterview = useCallback(async () => {
     setLoading(true);
@@ -87,6 +91,18 @@ export default function InterviewReadinessPage() {
 
   useEffect(() => () => stopMicrophone(), [stopMicrophone]);
 
+  useEffect(() => {
+    let active = true;
+    getLocalSpeechCapabilities()
+      .then((capabilities) => {
+        if (active) setLocalSpeechService(capabilities);
+      })
+      .catch(() => {
+        if (active) setLocalSpeechService({ transcription: false, synthesis: false });
+      });
+    return () => { active = false; };
+  }, []);
+
   const testMicrophone = async () => {
     setMicStatus('requesting');
     setMicError(null);
@@ -117,9 +133,7 @@ export default function InterviewReadinessPage() {
   };
 
   const testSpeaker = () => {
-    if (!speechCapabilities.synthesis) return;
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(new window.SpeechSynthesisUtterance(t('readiness.speakerTestPhrase')));
+    void speechSynthesis.speak(t('readiness.speakerTestPhrase'));
   };
 
   const beginInterview = async () => {
@@ -157,11 +171,15 @@ export default function InterviewReadinessPage() {
   const questionsLoaded = Array.isArray(interview.questions) && interview.questions.length > 0;
   const isVoice = interview.mode === 'voice';
   const speechCapabilities = getSpeechCapabilities();
-  const speechSupported = speechCapabilities.recognition;
+  const recordingSupported = speechCapabilities.recognition;
+  const speechSupported = recordingSupported && Boolean(localSpeechService?.transcription);
+  const speechOutputSupported = speechCapabilities.synthesis
+    && Boolean(localSpeechService?.synthesis)
+    && interview.language === 'en';
   const microphoneApiSupported = speechCapabilities.microphone;
   const audioMeterSupported = typeof window !== 'undefined' && Boolean(window.AudioContext || window.webkitAudioContext);
   const canBegin = questionsLoaded && (!isVoice
-    || (online && speechCapabilities.voice && audioMeterSupported && micStatus === 'ready'));
+    || (speechSupported && speechOutputSupported && microphoneApiSupported && audioMeterSupported && micStatus === 'ready'));
 
   if (started) {
     return (
@@ -200,13 +218,13 @@ export default function InterviewReadinessPage() {
         {storageError && <p role="status" className="mt-4 text-sm text-warning">{t('readiness.storageWarning')} {storageError.message}</p>}
         <ul className="mt-6 space-y-3">
           <ReadinessItem ready={online} label={online ? t('readiness.online') : t('readiness.offline')} />
-          <ReadinessItem ready={questionsLoaded} label={questionsLoaded ? t('readiness.questionsReady', { count: interview.questions.length }) : t('readiness.questionsMissing')} />
+          <ReadinessItem ready={questionsLoaded} label={questionsLoaded ? t('readiness.firstQuestionReady') : t('readiness.questionsMissing')} />
           {isVoice && (
             <>
               <ReadinessItem ready={speechSupported} label={t('readiness.speechSupport')} />
-              <ReadinessItem ready={speechCapabilities.synthesis} label={t('readiness.synthesisSupport')} />
-              {!online && <ReadinessItem ready={false} label={t('readiness.voiceNeedsInternet')} />}
-              {!speechCapabilities.synthesis && <ReadinessItem ready={false} label={t('readiness.speakerUnsupported')} />}
+              <ReadinessItem ready={speechOutputSupported} label={t('readiness.synthesisSupport')} />
+              {!localSpeechService && <ReadinessItem ready={false} label={t('readiness.speechServiceUnavailable')} />}
+              {localSpeechService && interview.language !== 'en' && <ReadinessItem ready={false} label={t('readiness.voiceEnglishOnly')} />}
               <ReadinessItem ready={micStatus === 'ready'} label={micStatus === 'ready' ? t('readiness.microphoneReady') : t('readiness.microphoneRequired')} />
             </>
           )}
@@ -227,8 +245,8 @@ export default function InterviewReadinessPage() {
               </Button>
               <Button
                 variant="secondary"
-                disabled={!speechCapabilities.synthesis}
-                title={!speechCapabilities.synthesis ? t('readiness.speakerUnsupported') : undefined}
+                disabled={!speechOutputSupported}
+                title={!speechOutputSupported ? t('readiness.speakerUnsupported') : undefined}
                 onClick={testSpeaker}
               >
                 <Volume2 aria-hidden="true" className="h-4 w-4" />{t('readiness.testSpeaker')}
@@ -243,15 +261,20 @@ export default function InterviewReadinessPage() {
                 <p className="mt-2">{t('readiness.microphoneHelp')}</p>
               </div>
             )}
+            {speechSynthesis.error && (
+              <p role="alert" className="mt-4 text-sm text-danger">
+                {speechSynthesis.errorMessage || t('readiness.speakerUnsupported')}
+              </p>
+            )}
             {(!microphoneApiSupported || !audioMeterSupported) && (
               <p role="status" className="mt-4 text-sm text-warning">{t('readiness.microphoneUnsupported')}</p>
             )}
           </section>
         )}
 
-        {isVoice && !online && <p role="status" className="mt-5 text-sm text-warning">{t('readiness.voiceNeedsInternet')}</p>}
-        {isVoice && !speechSupported && <p role="status" className="mt-5 text-sm text-warning">{t('readiness.speechUnsupported')}</p>}
-        {isVoice && !speechCapabilities.synthesis && <p role="status" className="mt-5 text-sm text-warning">{t('readiness.speakerUnsupported')}</p>}
+        {isVoice && !recordingSupported && <p role="status" className="mt-5 text-sm text-warning">{t('readiness.speechUnsupported')}</p>}
+        {isVoice && !localSpeechService?.transcription && <p role="status" className="mt-5 text-sm text-warning">{t('readiness.speechServiceUnavailable')}</p>}
+        {isVoice && !speechOutputSupported && <p role="status" className="mt-5 text-sm text-warning">{t('readiness.speakerUnsupported')}</p>}
         {startError && <p role="alert" className="mt-5 text-sm text-danger">{startError.message}</p>}
         <div className="mt-7 flex flex-wrap justify-between gap-3 border-t border-slate-200 pt-5 dark:border-slate-700">
           <Button variant="secondary" onClick={() => navigate(ROUTES.INTERVIEW_SETUP, { state: { setup: interview } })}>{t('readiness.editSetup')}</Button>
@@ -280,8 +303,8 @@ function InterviewSummary({ interview, t }) {
         <Badge>{t(`questionBank.difficulties.${interview.difficulty}`)}</Badge>
       </div>
       <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt className="text-muted dark:text-muted-dark">{t('interviewSetup.summaryDuration')}</dt><dd className="font-medium">{t('interviewSetup.minutes', { count: interview.duration })}</dd></div>
-        <div><dt className="text-muted dark:text-muted-dark">{t('interviewSetup.summaryCount')}</dt><dd className="font-medium">{interview.questions?.length || interview.questionCount}</dd></div>
+        <div><dt className="text-muted dark:text-muted-dark">{t('interviewSetup.summaryDuration')}</dt><dd className="font-medium">{t('interviewSetup.unlimitedDuration')}</dd></div>
+        <div><dt className="text-muted dark:text-muted-dark">{t('interviewSetup.summaryCount')}</dt><dd className="font-medium">{t('interviewSetup.unlimitedQuestions')}</dd></div>
         <div><dt className="text-muted dark:text-muted-dark">{t('interviewSetup.summaryMode')}</dt><dd className="font-medium">{t(`interviewSetup.${interview.mode}Mode`)}</dd></div>
         <div><dt className="text-muted dark:text-muted-dark">{t('interviewSetup.summaryLanguage')}</dt><dd className="font-medium">{t(`questionBank.languages.${interview.language}`)}</dd></div>
       </dl>

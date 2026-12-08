@@ -1,0 +1,68 @@
+{
+  "train_split": "train",
+  "datasets": [
+    {
+      "name": "interview",
+      "repo": "AI-Mock-Interviewer/Train_data",
+      "license": "apache-2.0",
+      "format": "jsonl",
+      "required_fields": ["text"],
+      "parser": "instruction_response_markers",
+      "question_marker": "### Instruction:",
+      "answer_marker": "### Response:",
+      "attribution": "https://huggingface.co/datasets/AI-Mock-Interviewer/Train_data"
+    },
+    {
+      "name": "software",
+      "repo": "ali-alkhars/interviews",
+      "license": null,
+      "format": "jsonl",
+      "required_fields": ["input", "response"],
+      "fields": {
+        "question": "input",
+        "answer": "response"
+      },
+      "attribution": "https://huggingface.co/datasets/ali-alkhars/interviews"
+    },
+    {
+      "name": "career",
+      "repo": "sangeeth27/career-guidance-qa-dataset",
+      "license": "cc-by-4.0",
+      "format": "jsonl",
+      "required_fields": ["role", "question", "answer"],
+      "fields": {
+        "question": "question",
+        "answer": "answer",
+        "context": "role"
+      },
+      "context_label": "Career role",
+      "attribution": "https://huggingface.co/datasets/sangeeth27/career-guidance-qa-dataset"
+    },
+    {
+      "name": "rubric",
+      "repo": "AprilBoy/interview-assesment-questions",
+      "license": "apache-2.0",
+      "format": "jsonl",
+      "required_fields": ["question", "answer", "assessment"],
+      "fields": {
+        "question": "question",
+        "answer": "answer"
+      },
+      "attribution": "https://huggingface.co/datasets/AprilBoy/interview-assesment-questions"
+    },
+    {
+      "name": "dolly",
+      "repo": "databricks/databricks-dolly-15k",
+      "license": "cc-by-sa-3.0",
+      "format": "jsonl",
+      "required_fields": ["instruction", "context", "response", "category"],
+      "fields": {
+        "question": "instruction",
+        "answer": "response",
+        "context": "context"
+      },
+      "context_label": "Reference context",
+      "attribution": "https://huggingface.co/datasets/databricks/databricks-dolly-15k"
+    }
+  ]
+}

@@ -23,12 +23,15 @@ import { clearCurrentUserData } from '../services/offline/profileSettings';
 import { Language, Theme } from '../config/constants';
 import { getStorageStatus } from '../services/offline/db';
 import { normalizeOptions } from '../utils/questionData';
+import { getInterviewerModels } from '../services/api/interviewerApi';
+import {
+  getInterviewerModelPreference,
+  saveInterviewerModelPreference,
+} from '../services/offline/localInterviewerSessions';
 
 const PREFERENCES = {
   category: 'general',
   difficulty: 'beginner',
-  duration: 15,
-  questionCount: 5,
   style: 'standard',
   mode: 'text',
 };
@@ -42,11 +45,11 @@ function formatBytes(bytes, t) {
 }
 
 async function listAllPages(list) {
-  const first = await list({ page: 1, limit: 500 });
+  const first = await list({ page: 1, limit: 100 });
   const items = [...(first.items || [])];
   const pages = Math.min(1000, Number(first.pagination?.pages) || 1);
   for (let page = 2; page <= pages; page += 1) {
-    const response = await list({ page, limit: 500 });
+    const response = await list({ page, limit: 100 });
     items.push(...(response.items || []));
   }
   return items;
@@ -76,7 +79,6 @@ export default function SettingsPage() {
     updateCurrentUser,
   } = useAuth();
   const {
-    isOnline,
     pendingCount,
     lastSyncAt,
     syncing,
@@ -103,11 +105,12 @@ export default function SettingsPage() {
   const [deletePassword, setDeletePassword] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const [interviewerModels, setInterviewerModels] = useState([]);
+  const [interviewerModel, setInterviewerModel] = useState('');
+  const [interviewerModelError, setInterviewerModelError] = useState(null);
 
   const preferences = settings?.interviewPreferences || PREFERENCES;
   const autoSync = settings?.offline?.autoSync !== false;
-  const canDeleteAccount = isAuthenticated && isOnline;
-  const canDeleteAllData = !isAuthenticated || isOnline || import.meta.env.VITE_USE_MOCK === 'true';
   const languageOptions = useMemo(() => [
     { value: Language.ENGLISH, label: t('settings.languageEnglish') },
     { value: Language.TELUGU, label: t('settings.languageTelugu') },
@@ -136,6 +139,23 @@ export default function SettingsPage() {
   }, [setLanguage, setTheme]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getInterviewerModels(), getInterviewerModelPreference()]).then(([result, savedModel]) => {
+      if (!active) return;
+      setInterviewerModels(result.models);
+      setInterviewerModel(
+        result.models.includes(savedModel)
+          ? savedModel
+          : result.recommendedModel || '',
+      );
+      setInterviewerModelError(null);
+    }).catch((error) => {
+      if (active) setInterviewerModelError(error);
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -207,6 +227,17 @@ export default function SettingsPage() {
     }
   };
 
+  const saveInterviewerModel = async (value) => {
+    setInterviewerModel(value);
+    setInterviewerModelError(null);
+    try {
+      await saveInterviewerModelPreference(value);
+      setFeedback(t('settings.saveSuccess'));
+    } catch (error) {
+      setInterviewerModelError(error);
+    }
+  };
+
   const toggleAutoSync = async (event) => {
     const offline = { ...(settings.offline || {}), autoSync: event.target.checked };
     setSettings((current) => ({ ...current, offline }));
@@ -230,10 +261,10 @@ export default function SettingsPage() {
         questionsApi.getRoles({}),
         questionsApi.getSkills({}),
       ]);
-      const first = await questionsApi.list({ page: 1, limit: 500 });
+      const first = await questionsApi.list({ page: 1, limit: 100 });
       const pages = Math.min(1000, Number(first.pagination?.pages) || 1);
       for (let page = 2; page <= pages; page += 1) {
-        await questionsApi.list({ page, limit: 500 });
+        await questionsApi.list({ page, limit: 100 });
       }
       setFeedback(t('settings.questionsDownloaded'));
     } catch (error) {
@@ -274,7 +305,7 @@ export default function SettingsPage() {
         interviews,
         reports,
         notes,
-      }, 'talkready-data-export.json');
+      }, 'omi-data-export.json');
       setFeedback(t('settings.exportSuccess'));
     } catch (error) {
       setOperationError(error);
@@ -304,7 +335,7 @@ export default function SettingsPage() {
   };
 
   const deleteAccount = async () => {
-    if (deleteAccountText !== 'DELETE' || !deletePassword || !canDeleteAccount) return;
+    if (deleteAccountText !== 'DELETE' || !deletePassword || !isAuthenticated) return;
     setDeleting(true);
     setOperationError(null);
     try {
@@ -374,8 +405,6 @@ export default function SettingsPage() {
             })),
           ]} />
           <Select label={t('settings.defaultDifficulty')} value={preferences.difficulty} onChange={(event) => setSettings((current) => ({ ...current, interviewPreferences: { ...current.interviewPreferences, difficulty: event.target.value } }))} options={['beginner', 'intermediate', 'advanced'].map((value) => ({ value, label: t(`questionBank.difficulties.${value}`) }))} />
-          <Select label={t('settings.defaultDuration')} value={String(preferences.duration)} onChange={(event) => setSettings((current) => ({ ...current, interviewPreferences: { ...current.interviewPreferences, duration: Number(event.target.value) } }))} options={[5, 10, 15, 30].map((value) => ({ value: String(value), label: t('interviewSetup.minutes', { count: value }) }))} />
-          <Select label={t('settings.defaultQuestionCount')} value={String(preferences.questionCount)} onChange={(event) => setSettings((current) => ({ ...current, interviewPreferences: { ...current.interviewPreferences, questionCount: Number(event.target.value) } }))} options={[5, 10, 15].map((value) => ({ value: String(value), label: t('interviewSetup.questionsCount', { count: value }) }))} />
           <Select label={t('settings.defaultStyle')} value={preferences.style} onChange={(event) => setSettings((current) => ({ ...current, interviewPreferences: { ...current.interviewPreferences, style: event.target.value } }))} options={['friendly', 'standard', 'strict', 'rapid-fire'].map((value) => ({ value, label: t(`interviewSetup.styles.${value}`) }))} />
           <Select label={t('settings.defaultMode')} value={preferences.mode} onChange={(event) => setSettings((current) => ({ ...current, interviewPreferences: { ...current.interviewPreferences, mode: event.target.value } }))} options={[{ value: 'text', label: t('interviewSetup.textMode') }, { value: 'voice', label: t('interviewSetup.voiceMode') }]} />
         </div>
@@ -390,7 +419,7 @@ export default function SettingsPage() {
           <input type="checkbox" checked={autoSync} onChange={toggleAutoSync} disabled={Boolean(saving)} className="h-4 w-4 accent-primary" />
           <span>{t('settings.autoSync')}</span>
         </label>
-        <div className="mt-4 grid gap-3 rounded-lg bg-slate-50 p-4 text-sm dark:bg-slate-800 sm:grid-cols-2">
+        <div className="mt-4 grid gap-3 rounded-lg bg-white/40 p-4 text-sm backdrop-blur-md dark:bg-white/5 sm:grid-cols-2">
           <p>{t('settings.pendingItems', { count: pendingCount })}</p>
           <p>{t('settings.lastSync', { time: lastSyncLabel })}</p>
           <p>{storageUsage ? t('settings.storageUsage', { usage: formatBytes(storageUsage.usage, t), quota: formatBytes(storageUsage.quota, t) }) : t('settings.storageUnavailable')}</p>
@@ -401,6 +430,27 @@ export default function SettingsPage() {
           <Button variant="secondary" loading={cacheBusy} onClick={() => { void downloadQuestions(); }}><Download aria-hidden="true" className="h-4 w-4" />{t('settings.downloadQuestions')}</Button>
           <Button variant="ghost" onClick={() => setCacheDialog(true)}><Trash2 aria-hidden="true" className="h-4 w-4" />{t('settings.clearCache')}</Button>
         </div>
+      </Card>
+
+      <Card>
+        <h2 className="text-xl font-semibold">{t('aiInterviewer.modelSettingsTitle')}</h2>
+        <p className="mt-1 text-sm text-muted dark:text-muted-dark">{t('aiInterviewer.modelSettingsDescription')}</p>
+        {interviewerModels.length ? (
+          <Select
+            className="mt-4"
+            label={t('aiInterviewer.model')}
+            value={interviewerModel}
+            options={interviewerModels.map((name) => ({ value: name, label: name }))}
+            onChange={(event) => { void saveInterviewerModel(event.target.value); }}
+          />
+        ) : (
+          <p role={interviewerModelError ? 'alert' : 'status'} className="mt-4 text-sm text-muted dark:text-muted-dark">
+            {interviewerModelError?.message || t('aiInterviewer.modelsUnavailable')}
+          </p>
+        )}
+        {interviewerModelError && interviewerModels.length > 0 && (
+          <p role="alert" className="mt-2 text-sm text-danger">{interviewerModelError.message}</p>
+        )}
       </Card>
 
       <Card>
@@ -417,15 +467,13 @@ export default function SettingsPage() {
         <p className="mt-2 text-sm text-muted dark:text-muted-dark">{t('settings.privacyDescription')}</p>
         <div className="mt-4 flex flex-wrap gap-3">
           <Button variant="secondary" loading={exportBusy} onClick={() => { void exportData(); }}><Download aria-hidden="true" className="h-4 w-4" />{t('settings.exportData')}</Button>
-          <Button variant="danger" disabled={!canDeleteAllData} title={!canDeleteAllData ? t('settings.dataDeleteOnlineOnly') : undefined} onClick={() => { setDeleteDataText(''); setDeleteDataOpen(true); }}><Trash2 aria-hidden="true" className="h-4 w-4" />{t('settings.deleteData')}</Button>
+          <Button variant="danger" onClick={() => { setDeleteDataText(''); setDeleteDataOpen(true); }}><Trash2 aria-hidden="true" className="h-4 w-4" />{t('settings.deleteData')}</Button>
           {isAuthenticated && (
-            <Button variant="danger" disabled={!canDeleteAccount} title={!isOnline ? t('settings.accountDeleteOnlineOnly') : undefined} onClick={() => { setDeleteAccountText(''); setDeletePassword(''); setDeleteAccountOpen(true); }}>
+            <Button variant="danger" onClick={() => { setDeleteAccountText(''); setDeletePassword(''); setDeleteAccountOpen(true); }}>
               <Trash2 aria-hidden="true" className="h-4 w-4" />{t('settings.deleteAccount')}
             </Button>
           )}
         </div>
-        {!canDeleteAccount && isAuthenticated && <p className="mt-3 text-sm text-warning">{t('settings.accountDeleteOnlineOnly')}</p>}
-        {!canDeleteAllData && <p className="mt-3 text-sm text-warning">{t('settings.dataDeleteOnlineOnly')}</p>}
       </Card>
 
       <ConfirmDialog
@@ -456,7 +504,7 @@ export default function SettingsPage() {
           <Input label={t('settings.typeDelete')} value={deleteAccountText} onChange={(event) => setDeleteAccountText(event.target.value)} autoComplete="off" />
           <div className="flex justify-end gap-3">
             <Button variant="secondary" disabled={deleting} onClick={() => setDeleteAccountOpen(false)}>{t('common.cancel')}</Button>
-            <Button variant="danger" disabled={deleting || !deletePassword || deleteAccountText !== 'DELETE' || !canDeleteAccount} loading={deleting} onClick={() => { void deleteAccount(); }}>{t('settings.deleteAccountConfirm')}</Button>
+            <Button variant="danger" disabled={deleting || !isAuthenticated || !deletePassword || deleteAccountText !== 'DELETE'} loading={deleting} onClick={() => { void deleteAccount(); }}>{t('settings.deleteAccountConfirm')}</Button>
           </div>
         </div>
       </Modal>

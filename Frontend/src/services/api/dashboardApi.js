@@ -6,11 +6,21 @@ import { GUEST_MODE_KEY, getStoredToken } from '../../utils/authStorage';
 const realDashboardApi = {
   async getStats() {
     const response = await apiClient.get('/dashboard/stats');
-    return response.data;
+    const stats = response.data || {};
+    return {
+      ...stats,
+      totalInterviews: stats.totalInterviews ?? stats.completedInterviews,
+      practiceHours: stats.practiceHours ?? null,
+      bestScore: stats.bestScore ?? null,
+    };
   },
   async getActivity() {
     const response = await apiClient.get('/dashboard/activity');
-    return response.data;
+    const items = Array.isArray(response.data) ? response.data : response.data?.items || [];
+    return items.map((activity) => ({
+      ...activity,
+      totalScore: activity.totalScore ?? activity.score,
+    }));
   },
   async getSkills() {
     const response = await apiClient.get('/dashboard/skills');

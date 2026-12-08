@@ -16,6 +16,7 @@ import { notesApi } from '../services/api/notesApi';
 import { questionsApi } from '../services/api/questionsApi';
 import { getNoteDraft, removeNoteDraft, saveNoteDraft } from '../services/offline/localNotes';
 import { ROUTES } from '../config/routes';
+import { useAIInterviewerLauncher } from '../context/AIInterviewerContext';
 
 const PAGE_SIZE = 8;
 const MAX_NOTE_CHARACTERS = 20000;
@@ -111,6 +112,7 @@ function NoteEditor({ note, onClose, onSave, t }) {
 
 export default function NotesPage() {
   const { t } = useTranslation();
+  const openInterviewer = useAIInterviewerLauncher();
   const navigate = useNavigate();
   const [result, setResult] = useState({ items: [], pagination: { page: 1, pages: 0, total: 0 }, loading: true, error: null });
   const [topics, setTopics] = useState([]);
@@ -187,7 +189,7 @@ export default function NotesPage() {
         <Button onClick={() => setEditor({ note: null })}>{t('notes.create')}</Button>
       </header>
 
-      <section aria-label={t('notes.filters')} className="mt-6 grid gap-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 sm:grid-cols-2">
+      <section aria-label={t('notes.filters')} className="glass-panel mt-6 grid gap-4 rounded-2xl border p-4 sm:grid-cols-2">
         <Input label={t('notes.search')} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
         <Select label={t('notes.topicFilter')} value={topic} options={topicOptions} onChange={(event) => { setTopic(event.target.value); setPage(1); }} />
       </section>
@@ -247,6 +249,17 @@ export default function NotesPage() {
             <div className="flex flex-wrap gap-2">{viewing.topic && <Badge tone="primary">{viewing.topic}</Badge>}{(viewing.tags || []).map((tag) => <Badge key={tag}>{tag}</Badge>)}</div>
             <p className="whitespace-pre-wrap text-sm">{viewing.content}</p>
             <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                variant="secondary"
+                onClick={() => openInterviewer({
+                  mode: 'ask',
+                  skill: viewing.topic,
+                  message: `Ask me questions about my note "${viewing.title}".`,
+                  contextText: `Note: ${viewing.title}\nTopic: ${viewing.topic || ''}\nTags: ${(viewing.tags || []).join(', ')}\n${viewing.content || ''}`.slice(0, 5000),
+                })}
+              >
+                {t('aiInterviewer.practiceNote')}
+              </Button>
               <Button variant="secondary" onClick={() => { setEditor({ note: viewing }); setViewing(null); }}>{t('notes.edit')}</Button>
               <Button onClick={() => { void generateQuestions(viewing); setViewing(null); }}>{t('notes.generateQuestions')}</Button>
             </div>

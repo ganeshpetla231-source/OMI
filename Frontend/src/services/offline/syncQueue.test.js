@@ -37,14 +37,25 @@ describe('offline sync queue', () => {
         calls.push('create');
         const body = await request.json();
         expect(body.clientId).toBe('client-1');
+        expect(body).toEqual({
+          duration: 5,
+          questionCount: 5,
+          category: 'communication',
+          difficulty: 'beginner',
+          language: 'en',
+          mode: 'text',
+          style: 'friendly',
+          clientId: 'client-1',
+        });
         return HttpResponse.json({ success: true, data: { interview: { id: 'server-1', status: 'draft' } } });
       }),
       http.post('/api/interviews/server-1/start', () => {
         calls.push('start');
         return HttpResponse.json({ success: true, data: { interview: { id: 'server-1', status: 'in_progress' } } });
       }),
-      http.post('/api/interviews/server-1/answers', () => {
+      http.post('/api/interviews/server-1/answers', async ({ request }) => {
         calls.push('answer');
+        expect(await request.json()).toEqual({ answers: [{ answerText: 'An answer' }] });
         return HttpResponse.json({ success: true, data: { answers: [] } });
       }),
       http.post('/api/interviews/server-1/complete', () => {
@@ -62,6 +73,13 @@ describe('offline sync queue', () => {
     const localInterview = {
       id: 'local_interview-1',
       clientId: 'client-1',
+      duration: 5,
+      questionCount: 5,
+      category: 'communication',
+      difficulty: 'beginner',
+      language: 'en',
+      mode: 'text',
+      style: 'friendly',
       status: 'draft',
       questions: [{ questionId: 'q1', text: 'Question one' }],
     };
@@ -156,6 +174,18 @@ describe('offline sync queue', () => {
     const result = await processSyncQueue();
 
     expect(result).toMatchObject({ synced: 1, pending: 0, failed: 0 });
+    expect(await getSyncQueue()).toEqual([expect.objectContaining({ status: 'synced' })]);
+  });
+
+  it('syncs changes to the local OMI server when the browser has no internet', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    server.use(http.put('/api/settings', async ({ request }) => {
+      expect(await request.json()).toEqual({ offline: { autoSync: false } });
+      return HttpResponse.json({ success: true, data: { settings: { offline: { autoSync: false } } } });
+    }));
+    await enqueueSyncOperation('settings.update', { updates: { offline: { autoSync: false } } });
+
+    await expect(processSyncQueue()).resolves.toMatchObject({ synced: 1, pending: 0, failed: 0 });
     expect(await getSyncQueue()).toEqual([expect.objectContaining({ status: 'synced' })]);
   });
 

@@ -1,6 +1,13 @@
 import seedQuestions from '../../assets/seed/questions.en.json';
+import questionBankQuestions from '../../assets/seed/questions.bank.en.json';
+import localizedQuestions from '../../assets/seed/questions.localized.json';
 
 const QUESTION_OVERRIDES_KEY = 'talkready_mock_question_overrides';
+const difficultyAliases = { beginner: 'easy', intermediate: 'medium', advanced: 'hard' };
+const bundledQuestions = [...seedQuestions, ...questionBankQuestions, ...localizedQuestions].map((question) => ({
+  ...question,
+  difficulty: difficultyAliases[question.difficulty] || question.difficulty,
+}));
 
 function readOverrides() {
   const saved = localStorage.getItem(QUESTION_OVERRIDES_KEY);
@@ -15,8 +22,8 @@ function readOverrides() {
 export function getMockQuestionBank() {
   const overrides = readOverrides();
   const byId = new Map(overrides.map((question) => [question.id, question]));
-  const merged = seedQuestions.map((question) => byId.get(question.id) || question);
-  const seedIds = new Set(seedQuestions.map((question) => question.id));
+  const merged = bundledQuestions.map((question) => byId.get(question.id) || question);
+  const seedIds = new Set(bundledQuestions.map((question) => question.id));
   return [...merged, ...overrides.filter((question) => !seedIds.has(question.id))];
 }
 

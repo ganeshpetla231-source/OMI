@@ -1,3 +1,5 @@
+const difficultyAliases = { beginner: 'easy', intermediate: 'medium', advanced: 'hard' };
+
 export function normalizeOption(option) {
   if (typeof option === 'string') return { value: option, label: option };
   const value = option?.value ?? option?.id ?? option?.key ?? option?.name ?? option?.slug
@@ -12,12 +14,13 @@ export function normalizeOptions(options) {
 
 export function filterQuestions(questions, filters = {}) {
   const search = String(filters.search || '').trim().toLocaleLowerCase();
+  const difficulty = difficultyAliases[filters.difficulty] || filters.difficulty;
   return questions.filter((question) => {
     if (filters.isActive !== undefined && String(question.isActive !== false) !== String(filters.isActive)) return false;
     if (question.isActive === false && filters.includeInactive !== true && filters.isActive === undefined) return false;
     if (filters.category && question.category !== filters.category) return false;
     if (filters.jobRole && question.jobRole !== filters.jobRole) return false;
-    if (filters.difficulty && question.difficulty !== filters.difficulty) return false;
+    if (difficulty && question.difficulty !== difficulty) return false;
     if (filters.skill && question.skill !== filters.skill) return false;
     if (filters.language && question.language !== filters.language) return false;
     if (search) {

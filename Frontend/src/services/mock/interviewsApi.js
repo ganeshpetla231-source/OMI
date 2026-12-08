@@ -8,6 +8,7 @@ import {
   startLocalInterview,
   updateLocalInterview,
 } from '../offline/localInterviews';
+import { appendLocalInterviewQuestion } from '../offline/localInterviewStore';
 import { mockAnswersApi } from './answersApi';
 
 export const mockInterviewsApi = {
@@ -18,6 +19,7 @@ export const mockInterviewsApi = {
   remove: async (id) => removeLocalInterview(id),
   start: async (id) => startLocalInterview(id),
   pause: async (id, payload) => pauseLocalInterview(id, payload?.elapsedSeconds),
+  nextQuestion: (id, payload) => appendLocalInterviewQuestion(id, payload.afterQuestionIndex),
   complete: async (id, payload = {}) => {
     const interview = await getLocalInterview(id);
     if (interview.status === 'completed') return interview;

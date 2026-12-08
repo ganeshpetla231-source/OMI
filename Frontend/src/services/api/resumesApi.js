@@ -1,16 +1,12 @@
 import { apiClient } from './client';
 import { GUEST_MODE_KEY, getStoredToken } from '../../utils/authStorage';
 import { deleteRecord, getRecord, getAllRecords, putRecord } from '../offline/db';
+import { enqueueSyncOperation, getSyncQueue } from '../offline/syncQueue';
 
 function assertResumeAccess() {
   if (localStorage.getItem(GUEST_MODE_KEY) === 'true' || !getStoredToken()) {
     const error = new Error('Sign in to upload and manage resumes.');
     error.code = 'RESUME_ACCOUNT_REQUIRED';
-    throw error;
-  }
-  if (!navigator.onLine) {
-    const error = new Error('Resume upload and extraction require an internet connection.');
-    error.code = 'RESUME_NETWORK_REQUIRED';
     throw error;
   }
 }
@@ -86,9 +82,10 @@ export const realResumesApi = {
   async upload(file, onProgress) {
     assertResumeAccess();
     const formData = new FormData();
-    formData.append('file', file);
+    formData.append('resume', file);
     const response = await apiClient.post('/resumes', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 0,
       onUploadProgress(event) {
         if (event.total) onProgress?.(Math.round((event.loaded / event.total) * 100));
       },
@@ -99,19 +96,39 @@ export const realResumesApi = {
   async list() {
     assertResumeAccess();
     const response = await apiClient.get('/resumes');
-    const resumes = itemsFrom(response);
+    const pendingDeletes = new Set((await getSyncQueue())
+      .filter((entry) => entry.type === 'resumes.remove' && entry.status !== 'synced')
+      .map((entry) => entry.localId));
+    const resumes = itemsFrom(response).filter((resume) => !pendingDeletes.has(resume.id));
     await Promise.all(resumes.map(cacheResume));
     return resumes;
   },
   async get(id) {
     assertResumeAccess();
+    const pendingDelete = (await getSyncQueue()).some((entry) => (
+      entry.type === 'resumes.remove' && entry.status !== 'synced' && entry.localId === id
+    ));
+    if (pendingDelete) {
+      const error = new Error('Resume not found.');
+      error.status = 404;
+      throw error;
+    }
     const response = await apiClient.get(`/resumes/${encodeURIComponent(id)}`);
     return cacheResume(resumeFrom(response));
   },
   async remove(id) {
     assertResumeAccess();
-    await apiClient.delete(`/resumes/${encodeURIComponent(id)}`);
+    try {
+      await apiClient.delete(`/resumes/${encodeURIComponent(id)}`);
+    } catch (error) {
+      if (error?.status !== 404) throw error;
+    }
     await deleteRecord('resumes', id);
+    for (const entry of await getSyncQueue()) {
+      if (entry.type === 'resumes.remove' && entry.localId === id && entry.status !== 'synced') {
+        await deleteRecord('syncQueue', entry.id);
+      }
+    }
     return { id };
   },
 };
@@ -120,9 +137,59 @@ function sourceApi() {
   return import.meta.env.VITE_USE_MOCK === 'true' ? mockResumesApi : realResumesApi;
 }
 
+function shouldFallback(error) {
+  return error?.code === 'NETWORK_ERROR' || error?.status >= 500;
+}
+
+function isOnline() {
+  return typeof navigator === 'undefined' || navigator.onLine !== false;
+}
+
+async function localList() {
+  assertResumeAccess();
+  return (await getAllRecords('resumes')).sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)));
+}
+
+async function localGet(id) {
+  assertResumeAccess();
+  const resume = await getRecord('resumes', id);
+  if (!resume) {
+    const error = new Error('Resume not found.');
+    error.status = 404;
+    throw error;
+  }
+  return resume;
+}
+
+async function removeLocallyAndQueue(id) {
+  assertResumeAccess();
+  await deleteRecord('resumes', id);
+  await enqueueSyncOperation('resumes.remove', { resumeId: id }, {
+    localId: id,
+    idempotencyKey: `resumes.remove:${id}`,
+  });
+  return { id, offline: true };
+}
+
+async function call(method, args) {
+  const api = sourceApi();
+  if (api === mockResumesApi) return api[method](...args);
+  if (!isOnline() && method === 'list') return localList();
+  if (!isOnline() && method === 'get') return localGet(args[0]);
+  try {
+    return await api[method](...args);
+  } catch (error) {
+    if (!shouldFallback(error)) throw error;
+    if (method === 'list') return localList();
+    if (method === 'get') return localGet(args[0]);
+    if (method === 'remove') return removeLocallyAndQueue(args[0]);
+    throw error;
+  }
+}
+
 export const resumesApi = {
   upload: (...args) => sourceApi().upload(...args),
-  list: (...args) => sourceApi().list(...args),
-  get: (...args) => sourceApi().get(...args),
-  remove: (...args) => sourceApi().remove(...args),
+  list: (...args) => call('list', args),
+  get: (...args) => call('get', args),
+  remove: (...args) => call('remove', args),
 };

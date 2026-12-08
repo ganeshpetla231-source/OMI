@@ -8,6 +8,11 @@ import { interviewsApi } from '../services/api/interviewsApi';
 import { getInterviewSnapshot, saveInterviewSnapshot } from '../services/offline/localInterviewStore';
 import InterviewPage from './InterviewPage';
 
+const { synthesizeLocalSpeech, transcribeRecordedAudio } = vi.hoisted(() => ({
+  synthesizeLocalSpeech: vi.fn(),
+  transcribeRecordedAudio: vi.fn(),
+}));
+vi.mock('../services/localSpeechApi', () => ({ synthesizeLocalSpeech, transcribeRecordedAudio }));
 vi.mock('../services/api/interviewsApi', () => ({
   interviewsApi: {
     get: vi.fn(),
@@ -17,15 +22,9 @@ vi.mock('../services/api/interviewsApi', () => ({
     complete: vi.fn(),
   },
 }));
-
 vi.mock('../services/api/answersApi', () => ({
-  answersApi: {
-    list: vi.fn(),
-    submit: vi.fn(),
-    evaluate: vi.fn(),
-  },
+  answersApi: { list: vi.fn(), submit: vi.fn(), evaluate: vi.fn() },
 }));
-
 vi.mock('../services/offline/localInterviewStore', () => ({
   getInterviewIdMapping: vi.fn().mockResolvedValue(null),
   getInterviewSnapshot: vi.fn(),
@@ -53,24 +52,53 @@ const interview = {
   language: 'en',
 };
 
-let originalDescriptors;
-let eventOrder;
-let recognition;
-let utterances;
+let originalMediaDevices;
+let processor;
+let audio;
 
-class MockSpeechRecognition {
-  constructor() {
-    recognition = this;
-    this.start = vi.fn(() => eventOrder.push('recognition-start'));
-    this.stop = vi.fn(() => this.onend?.());
-    this.abort = vi.fn(() => this.onend?.());
-  }
+function createAudioNode() {
+  return {
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    gain: { value: 1 },
+    onaudioprocess: null,
+  };
 }
 
-class MockUtterance {
-  constructor(text) {
-    this.text = text;
+class MockAudioContext {
+  constructor() {
+    this.sampleRate = 48000;
+    this.state = 'running';
+    this.destination = createAudioNode();
   }
+
+  resume = vi.fn(async () => {});
+
+  createMediaStreamSource() {
+    return createAudioNode();
+  }
+
+  createScriptProcessor() {
+    processor = createAudioNode();
+    return processor;
+  }
+
+  createGain = vi.fn(() => createAudioNode());
+
+  close = vi.fn(async () => {
+    this.state = 'closed';
+  });
+}
+
+class MockAudio {
+  constructor(url) {
+    audio = this;
+    this.url = url;
+    this.paused = false;
+  }
+
+  play = vi.fn(async () => { this.paused = false; });
+  pause = vi.fn(() => { this.paused = true; });
 }
 
 function renderVoiceInterview() {
@@ -93,9 +121,21 @@ describe('voice interview flow', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
-    eventOrder = [];
-    recognition = null;
-    utterances = [];
+    processor = null;
+    audio = null;
+    originalMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }) },
+    });
+    vi.stubGlobal('AudioContext', MockAudioContext);
+    vi.stubGlobal('Audio', MockAudio);
+    vi.stubGlobal('URL', {
+      createObjectURL: vi.fn(() => 'blob:local-speech'),
+      revokeObjectURL: vi.fn(),
+    });
+    synthesizeLocalSpeech.mockResolvedValue(new Blob(['wav']));
+    transcribeRecordedAudio.mockResolvedValue('I planned the work and solved it.');
     getInterviewSnapshot.mockResolvedValue(null);
     saveInterviewSnapshot.mockResolvedValue({});
     answersApi.list.mockResolvedValue({ items: [], offline: false });
@@ -103,79 +143,40 @@ describe('voice interview flow', () => {
     answersApi.evaluate.mockResolvedValue({ items: [], totalScore: 0 });
     interviewsApi.get.mockResolvedValue(interview);
     interviewsApi.update.mockImplementation(async (_id, updates) => ({ ...interview, ...updates }));
-
-    originalDescriptors = {
-      SpeechRecognition: Object.getOwnPropertyDescriptor(globalThis, 'SpeechRecognition'),
-      SpeechSynthesisUtterance: Object.getOwnPropertyDescriptor(globalThis, 'SpeechSynthesisUtterance'),
-      speechSynthesis: Object.getOwnPropertyDescriptor(globalThis, 'speechSynthesis'),
-      mediaDevices: Object.getOwnPropertyDescriptor(navigator, 'mediaDevices'),
-      windowSynthesis: Object.getOwnPropertyDescriptor(window, 'speechSynthesis'),
-      windowUtterance: Object.getOwnPropertyDescriptor(window, 'SpeechSynthesisUtterance'),
-      windowRecognition: Object.getOwnPropertyDescriptor(window, 'SpeechRecognition'),
-    };
   });
 
   afterEach(() => {
     cleanup();
-    Object.entries(originalDescriptors).forEach(([key, descriptor]) => {
-      const target = key === 'mediaDevices' ? navigator : key.startsWith('window') ? window : globalThis;
-      const targetKey = key === 'windowSynthesis'
-        ? 'speechSynthesis'
-        : key === 'windowUtterance'
-          ? 'SpeechSynthesisUtterance'
-          : key === 'windowRecognition'
-            ? 'SpeechRecognition'
-            : key;
-      if (descriptor) Object.defineProperty(target, targetKey, descriptor);
-      else delete target[targetKey];
-    });
+    if (originalMediaDevices) Object.defineProperty(navigator, 'mediaDevices', originalMediaDevices);
+    else delete navigator.mediaDevices;
+    vi.unstubAllGlobals();
   });
 
-  it('speaks the question before enabling recording and submits the real transcript with metrics', async () => {
-    const synthesis = {
-      getVoices: () => [{ lang: 'en-IN' }],
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      cancel: vi.fn(),
-      pause: vi.fn(),
-      resume: vi.fn(),
-      speak: vi.fn((utterance) => {
-        eventOrder.push('speak');
-        utterances.push(utterance);
-      }),
-    };
-    Object.defineProperty(globalThis, 'SpeechRecognition', { configurable: true, value: MockSpeechRecognition });
-    Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', { configurable: true, value: MockUtterance });
-    Object.defineProperty(globalThis, 'speechSynthesis', { configurable: true, value: synthesis });
-    Object.defineProperty(window, 'SpeechRecognition', { configurable: true, value: MockSpeechRecognition });
-    Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: MockUtterance });
-    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: synthesis });
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }) },
-    });
-
+  it('speaks with local Piper and submits the locally transcribed recording with metrics', async () => {
     renderVoiceInterview();
     const startButton = await screen.findByRole('button', { name: 'Start recording' });
-    await waitFor(() => expect(synthesis.speak).toHaveBeenCalled());
+    await waitFor(() => expect(audio).not.toBeNull());
+    expect(synthesizeLocalSpeech).toHaveBeenCalledWith(
+      interview.questions[0].text,
+      expect.objectContaining({ aborted: false }),
+    );
     expect(startButton).toBeDisabled();
-    expect(utterances[0].text).toBe(interview.questions[0].text);
 
-    act(() => { utterances[0].onend(); });
+    await act(async () => { audio.onended(); });
     await waitFor(() => expect(startButton).toBeEnabled());
     fireEvent.click(startButton);
-    await waitFor(() => expect(recognition?.start).toHaveBeenCalled());
-    expect(eventOrder.indexOf('speak')).toBeLessThan(eventOrder.indexOf('recognition-start'));
-
+    await waitFor(() => expect(processor?.onaudioprocess).toEqual(expect.any(Function)));
+    const samples = new Float32Array(48_000).fill(0.25);
     act(() => {
-      recognition.onstart();
-      recognition.onresult({
-        resultIndex: 0,
-        results: [{ 0: { transcript: 'I planned the work and solved it.' }, isFinal: true }],
+      processor.onaudioprocess({
+        inputBuffer: { getChannelData: vi.fn(() => samples) },
+        outputBuffer: { getChannelData: vi.fn(() => new Float32Array(samples.length)) },
       });
     });
-    expect(screen.getByLabelText('Your answer')).toHaveValue('I planned the work and solved it.');
+
     fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    expect(await screen.findByLabelText('Your answer')).toHaveValue('I planned the work and solved it.');
+    expect(transcribeRecordedAudio.mock.calls[0][0].type).toBe('audio/wav');
     fireEvent.click(screen.getByRole('button', { name: 'Submit & next' }));
 
     await waitFor(() => expect(answersApi.submit).toHaveBeenCalledWith(
@@ -188,7 +189,7 @@ describe('voice interview flow', () => {
     ));
   });
 
-  it('keeps typed answers usable when speech APIs are unavailable', async () => {
+  it('keeps typed answers usable when local voice capabilities are unavailable', async () => {
     renderVoiceInterview();
     const answer = await screen.findByLabelText('Your answer');
     fireEvent.change(answer, { target: { value: 'I can type my answer instead.' } });

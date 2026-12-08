@@ -52,7 +52,7 @@ describe('InterviewReadinessPage', () => {
     renderReadiness();
 
     expect(screen.getByText('Internet connection available')).toBeInTheDocument();
-    expect(screen.getByText('1 questions are loaded')).toBeInTheDocument();
+    expect(screen.getByText('The first question is ready; new questions are generated as you go.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Test microphone' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Begin interview' }));
 
@@ -70,7 +70,7 @@ describe('InterviewReadinessPage', () => {
   it('offers text mode when voice capabilities are unavailable', () => {
     renderReadiness({ ...interview, mode: 'voice' });
 
-    expect(screen.getByText('Speech recognition is not available in this browser. Choose Text mode.')).toBeInTheDocument();
+    expect(screen.getByText('This browser cannot record audio for local transcription. Choose Text mode.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Begin interview' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Continue with Text mode' })).toBeInTheDocument();
     expect(interviewsApi.start).not.toHaveBeenCalled();

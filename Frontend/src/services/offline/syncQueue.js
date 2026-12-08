@@ -3,6 +3,13 @@ import { GUEST_MODE_KEY, getStoredToken } from '../../utils/authStorage';
 import { deleteRecord, getAllRecords, getRecord, putRecord } from './db';
 import { getInterviewSnapshot, replaceLocalInterview, saveInterviewSnapshot } from './localInterviewStore';
 import { getLocalNote, saveLocalNote } from './localNotes';
+import {
+  answerInput,
+  interviewCompletionInput,
+  interviewCreateInput,
+  interviewPauseInput,
+  interviewUpdateInput,
+} from '../api/requestPayloads';
 
 const MAX_ATTEMPTS = 5;
 const MAX_BACKOFF_MS = 60 * 60 * 1000;
@@ -17,6 +24,7 @@ const TYPE_ORDER = {
   'notes.create': 7,
   'notes.update': 8,
   'notes.remove': 9,
+  'resumes.remove': 9,
   'profile.update': 10,
   'profile.skills': 11,
   'profile.preferences': 12,
@@ -137,32 +145,44 @@ async function send(entry) {
 
   if (entry.type === 'interview.create') {
     const interview = payload.interview || payload;
-    const response = await apiClient.post('/interviews', { ...interview, id: undefined, clientId: entry.clientId || interview.clientId });
+    const response = await apiClient.post('/interviews', {
+      ...interviewCreateInput(interview),
+      clientId: entry.clientId || interview.clientId,
+    });
     const serverInterview = response.data?.interview || response.data;
     if (!serverInterview?.id) throw new Error('The server did not return the synchronized interview ID.');
     await putRecord('settings', { key: `interview-map:${entry.localId}`, serverId: serverInterview.id });
     return { serverInterview };
   }
   if (entry.type === 'interview.start') {
-    const response = await apiClient.post(`/interviews/${encodeURIComponent(interviewId)}/start`, payload.request || {});
+    const response = await apiClient.post(`/interviews/${encodeURIComponent(interviewId)}/start`);
     return { serverInterview: response.data?.interview || response.data };
   }
   if (entry.type === 'interview.update') {
-    const response = await apiClient.put(`/interviews/${encodeURIComponent(interviewId)}`, payload.updates || {});
+    const response = await apiClient.put(
+      `/interviews/${encodeURIComponent(interviewId)}`,
+      interviewUpdateInput(payload.updates),
+    );
     return { serverInterview: response.data?.interview || response.data };
   }
   if (entry.type === 'interview.pause') {
-    const response = await apiClient.post(`/interviews/${encodeURIComponent(interviewId)}/pause`, payload.request || {});
+    const response = await apiClient.post(
+      `/interviews/${encodeURIComponent(interviewId)}/pause`,
+      interviewPauseInput(payload.request),
+    );
     return { serverInterview: response.data?.interview || response.data };
   }
   if (entry.type === 'answers.submit') {
     const response = await apiClient.post(`/interviews/${encodeURIComponent(interviewId)}/answers`, {
-      answers: payload.answers || [],
+      answers: (payload.answers || []).map(answerInput),
     });
     return { answers: response.data?.answers || response.data?.items || [] };
   }
   if (entry.type === 'interview.complete') {
-    const response = await apiClient.post(`/interviews/${encodeURIComponent(interviewId)}/complete`, payload.request || {});
+    const response = await apiClient.post(
+      `/interviews/${encodeURIComponent(interviewId)}/complete`,
+      interviewCompletionInput(payload.request),
+    );
     const serverInterview = response.data?.interview || response.data;
     const report = response.data?.report || serverInterview?.report;
     if (serverInterview?.id && entry.localId && String(entry.localId).startsWith('local_')) {
@@ -195,12 +215,20 @@ async function send(entry) {
     await apiClient.delete(`/notes/${encodeURIComponent(interviewId)}`);
     return {};
   }
+  if (entry.type === 'resumes.remove') {
+    try {
+      await apiClient.delete(`/resumes/${encodeURIComponent(interviewId)}`);
+    } catch (error) {
+      if (error?.status !== 404) throw error;
+    }
+    return {};
+  }
   if (entry.type === 'profile.update') {
     const response = await apiClient.put('/profile', payload.updates || {});
     return { profile: response.data?.profile || response.data?.user || response.data };
   }
   if (entry.type === 'profile.skills') {
-    const response = await apiClient.put('/profile/skills', { skills: payload.skills || [] });
+    const response = await apiClient.put('/profile', { skills: payload.skills || [] });
     return { profile: response.data?.profile || response.data?.user || response.data };
   }
   if (entry.type === 'profile.preferences') {
@@ -222,7 +250,7 @@ function ordered(entries) {
 }
 
 async function processQueue(force) {
-  if (isGuest() || !getStoredToken() || !navigator.onLine) {
+  if (isGuest() || !getStoredToken()) {
     return { synced: 0, pending: await getPendingSyncCount(), failed: 0 };
   }
   let synced = 0;

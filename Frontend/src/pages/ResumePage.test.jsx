@@ -90,4 +90,23 @@ describe('ResumePage', () => {
     expect(await screen.findByRole('button', { name: /profile\.docx/ })).toBeInTheDocument();
     expect(resumesApi.upload).toHaveBeenCalledOnce();
   });
+
+  it('keeps resume upload available to signed-in users when internet access is unavailable', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    resumesApi.list.mockResolvedValue([]);
+    resumesApi.upload.mockResolvedValue({
+      id: 'resume-local',
+      originalName: 'profile.pdf',
+      sizeBytes: 10,
+      extractionStatus: 'completed',
+      extracted: extraction,
+    });
+    renderResume();
+
+    const input = await screen.findByLabelText('Choose file');
+    fireEvent.change(input, { target: { files: [new File(['%PDF-1.4'], 'profile.pdf', { type: 'application/pdf' })] } });
+
+    expect(await screen.findByRole('button', { name: /profile\.pdf/ })).toBeInTheDocument();
+    expect(screen.queryByText('Internet connection required')).not.toBeInTheDocument();
+  });
 });

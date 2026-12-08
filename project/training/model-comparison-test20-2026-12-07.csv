@@ -1,0 +1,233 @@
+﻿test_row,question,reference_answer,qwen3_4b_answer,qwen3_4b_rouge_l,custom_answer,custom_rouge_l
+912,Give me a list of the 10 closest airports to San Francisco ?,- San Francisco International Airport (SFO) - Oakland Internaltional Airport - San Carlos Airport - Hayward Executive Airport - Half Moon Bay Airport - San Rafael Airport - Paolo Alto Airport - San Jose Mineta International Airport - Buchanan Field Airport - Reid-Hilview County Airport,"Okay, the user is asking for the 10 closest airports to San Francisco. Let me think about how to approach this.
+
+First, I need to clarify what ""closest"" means here. In aviation contexts, this usually refers to the shortest distance from the city center or a specific reference point like downtown San Francisco. But since the user didn't specify, I should assume they mean the nearest airports based on typical distance measurements from the city.
+
+I recall that San Francisco International Airport (SFO) is the main airport for the area. Then there's Oakland International Airport (OAK), which is actually quite close - about 20 miles from downtown SF. 
+
+For the next ones, I'm thinking of:
+- San Jose International Airport (SJC) - that's in the Bay Area but further than Oakland
+- Travis Air Force Base (TVS) - but that's military, not commercial
+- Sausalito Airport (SAI) - very small, maybe not counted as a major airport
+- Santa Clara County Airport (SJC) - wait no, that's the same as San Jose
+
+Hmm, I need to be careful here. The user asked for ""closest"" so I should focus on airports that actually serve commercial flights and are geographically",0.133333,1. Oakland International Airport (OAK) 2. San Francisco International Airport (SFO) 3. Alameda County Airport (ATL) 4. Tracy International Airport (TRI) 5. San Jose International Airport (SJC) 6. San Bruno Airport (SBQ) 7. Tracy International Airport (TRI) 8. Oakland International Airport (OAK) 9. San Jose International Airport (SJC) 10. San Bruno Airport (SBQ),0.359551
+156,What is Purchasing power parity (PPP)?,"Purchasing power parity (PPP) is a measurement of the price of specific goods in different countries and is used to compare the absolute purchasing power of the countries' currencies. PPP is effectively the ratio of the price of a basket of goods at one location divided by the price of the basket of goods at a different location. The PPP inflation and exchange rate may differ from the market exchange rate because of tariffs, and other transaction costs.","Okay, the user is asking about Purchasing Power Parity (PPP). Let me recall what PPP is. From what I remember, PPP is an economic theory that compares different countries' currencies based on the relative purchasing power of their currencies. 
+
+Hmm, the user might be a student studying economics or someone preparing for an interview. They probably need a clear, concise definition without too much jargon. I should make sure to explain it in simple terms. 
+
+Wait, the user mentioned they're a clear, supportive interview coach. So I need to structure the answer in a way that's easy to follow. The key points are: definition, how it works, why it's used, and maybe an example. But the user said to keep it concise. 
+
+Let me think about the core elements. PPP says that exchange rates should adjust to equalize the purchasing power of different currencies. So, for example, if a basket of goods costs $100 in the US and €90 in Europe, the exchange rate would adjust to reflect that. But actually, PPP is a theoretical concept, not always perfectly accurate in practice because of things like transportation costs and trade barriers.
+
+The user might also be confused about how PPP differs from the market exchange rate. I should clarify",0.202091,"Purchasing power parity (PPP) is a theory of exchange rates that states that the exchange rate between two countries should reflect the ratio of the countries' average prices of a standard basket of goods. The theory is based on the law of one price, which states that identical goods should have the same price in different countries when transportation costs and trade restrictions are taken into account. The PPP theory is used to compare the economic strength of different countries and to estimate the exchange rate between two currencies.",0.347305
+36,"Reference context: Most organizations have a number of information security controls. However, without an information security management system (ISMS), controls tend to be somewhat disorganized and disjointed, having been implemented often as point solutions to specific situations or simply as a matter of convention. Security controls in operation typically address certain aspects of information technology (IT) or data security specifically; leaving non-IT information assets (such as paperwork and proprietary knowledge) less protected on the whole. Moreover, business continuity planning and physical security may be managed quite independently of IT or information security while Human Resources practices may make little reference to the need to define and assign information security roles and responsibilities throughout the organization. ISO/IEC 27001 requires that management: Systematically examine the organization's information security risks, taking account of the threats, vulnerabilities, and impacts; Design and implement a coherent and comprehensive suite of information security controls and/or other forms of risk treatment (such as risk avoidance or risk transfer) to address those risks that are deemed unacceptable; and Adopt an overarching management process to ensure that the information security controls continue to meet the organization's information security needs on an ongoing basis. What controls will be tested as part of certification to ISO/IEC 27001 is dependent on the certification auditor. This can include any controls that the organisation has deemed to be within the scope of the ISMS and this testing can be to any depth or extent as assessed by the auditor as needed to test that the control has been implemented and is operating effectively. Management determines the scope of the ISMS for certification purposes and may limit it to, say, a single business unit or location. The ISO/IEC 27001 certificate does not necessarily mean the remainder of the organization, outside the scoped area, has an adequate approach to information security management. Other standards in the ISO/IEC 27000 family of standards provide additional guidance on certain aspects of designing, implementing and operating an ISMS, for example on information security risk management (ISO/IEC 27005).
+Question: Provide a brief summary of how the ISO 27001 standard works","The ISO 27001 standard works by requiring management of the information security management system to examine security risks, implement a comprehensive suite of security controls to manage the identified risks, and operate ongoing processes to measure control effectiveness and risk levels.","Okay, the user wants a brief summary of how ISO 27001 works. Let me recall the reference context they provided. 
+
+First, I need to focus on the key points from the context. The main idea is that ISO 27001 is about establishing an Information Security Management System (ISMS). The standard requires organizations to systematically identify risks, implement controls, and maintain those controls. 
+
+The context mentions that without an ISMS, security controls can be disorganized. So ISO 27001 brings structure by requiring a coherent approach. It covers risk assessment, designing controls, and ongoing management. 
+
+Also important is that the scope of the ISMS is defined by management—like a single business unit or location. The certification auditor tests the controls within that scope, but the certificate doesn't cover the whole organization. 
+
+I should highlight the three main requirements from the context: risk examination, control implementation, and ongoing process. Need to keep it concise as per the user's request. 
+
+Wait, the user said ""brief summary,"" so I shouldn't go into too much detail. Avoid jargon where possible but use terms like ISMS since it's standard. 
+
+Check if the answer covers: what ISO 270",0.163793,"The ISO 27001 standard is a framework for managing information security. It provides a systematic approach to identifying, assessing, and mitigating information security risks. The standard requires organizations to implement a comprehensive set of information security controls and to continuously monitor and improve these controls to ensure they remain effective.",0.395604
+1063,"Career role: Game Developer
+Question: What is the average salary for a Game Developer?","The average salary for a Game Developer typically ranges from $50,000 to $100,000 annually, depending on experience, location, and the complexity of the projects they work on.","Okay, the user is asking about the average salary for a Game Developer. Let me think about how to approach this.
+
+First, I need to remember that as an interview coach, I should give concise, structured answers. The user mentioned that training examples teach response style only, so I shouldn't include any facts from a PDF. 
+
+Hmm, the key here is to be clear and supportive. The user might be a job seeker trying to understand salary expectations for interviews. They probably want a quick answer without too much fluff. 
+
+I should structure the response with a clear title, then a brief explanation. Since salary varies by location and experience, I'll mention that upfront to set expectations. 
+
+For the response style: Start with a direct answer to the question, then add context about factors affecting salary. Keep it neutral and factual but not too technical. 
+
+Wait, the user said ""average salary"" but in reality, there's no single number. I should clarify it's an estimate based on common data sources. Maybe mention regions like US, Europe, Asia since salaries differ. 
+
+Also, the user might be preparing for an interview, so they could be nervous about salary negotiations. I should add a supportive note at the end to encourage them. 
+
+Let me draft",0.116667,"The average salary for a Game Developer ranges from $60,000 to $100,000 annually, depending on experience, location, and the complexity of the games they develop.",0.857143
+382,What is the best bicycle for me?,"The best bicycle depends on your goals, experience, budget, and physical characteristics such as height, weight, etc. You should ensure that the bicycle you select fits into those requirements. Once you have an idea of what those requirements are, take a look at options and you should be able to make an informed decision.","Okay, the user is asking about the best bicycle for them. Hmm, this is a common but tricky question because ""best"" is super subjective—it depends entirely on their personal situation. 
+
+First, I should figure out what they really need. They didn't give any details, so I can't just pick a bike model. Like, are they a city commuter? A mountain biker? Someone who just wants to ride for fun? Or maybe they're a beginner? 
+
+I remember in the training examples, I'm supposed to be clear and supportive, so I shouldn't assume. My job is to guide them to think about their own needs. 
+
+Let me list the key factors that matter for bike choice: 
+- Purpose (commuting, trail riding, etc.)
+- Terrain (pavement, dirt, hills)
+- Budget (since bikes range from $200 to $5000+)
+- Physical ability (strength, height, weight)
+- Riding style (casual, competitive, etc.)
+
+The user might not even know these things, so I should ask gently. Like, ""What do you plan to use the bike for?"" or ""How far do you ride each week?"" 
+
+Also, gotta avoid sounding like I'm giving a",0.119149,"The best bicycle for you depends on your needs. If you are looking to commute to work, a road bike would be a good choice. If you are looking to ride with friends, a mountain bike would be a good choice. If you are looking to ride for fun, a hybrid bike would be a good choice.",0.216216
+344,"Classify the following movies as either Comedy or Horror: Weekend at Bernie's, Scream, What Lies Beneath, Happy Gilmore, Cujo, Billy Madison, Kingpin, Carrie, Halloween, Encino Man, Misery",Weekend at Bernie's: Comedy Scream: Horror What Lies Beneath: Horror Happy Gilmore: Comedy Cujo: Horror Billy Madison: Comedy Kingpin: Comedy Carrie: Horror Halloween: Horror Encino Man: Comedy Misery: Horror,"Okay, the user wants me to classify a list of movies as either Comedy or Horror. Let me go through each one carefully. 
+
+First, I recall that ""Weekend at Bernie's"" is a comedy—it's that hilarious movie where people go to a Bernie's restaurant and things get weird. Definitely Comedy. 
+
+Next up is ""Scream."" That's a horror movie with slasher elements and a twisty plot. Horror it is. 
+
+""What Lies Beneath"" – I think this is a horror film about a haunted house and supernatural stuff. Yep, Horror. 
+
+""Happy Gilmore"" – this is a comedy about a hockey player who becomes a professional. Super funny, so Comedy. 
+
+""Cujo"" – I remember this as a horror movie about a dog that turns into a killer. Horror classification. 
+
+""Billy Madison"" – this is a comedy about a kid who's really smart but gets into trouble. Definitely Comedy. 
+
+""Kingpin"" – wait, this is tricky. There's a 1996 crime film called ""Kingpin"" but it's not horror. Actually, the user might mean ""Kingpin"" as in the 1'th movie? No, I think they mean the 2000",0.196078,Weekend at Bernie's: Comedy Scream: Horror What Lies Beneath: Horror Happy Gilmore: Comedy Cujo: Horror Billy Madison: Comedy Kingpin: Horror Carrie: Horror Halloween: Horror Encino Man: Comedy Misery: Horror,0.965517
+317,"Career role: Knowledge Manager (Junior level)
+Question: What are the educational requirements for a Knowledge Manager?","The educational requirements typically include a Bachelor's degree in Information Management, Business Administration, or a related field. Some employers may also value additional certifications or training in knowledge management.","Okay, the user is asking about educational requirements for a Junior Knowledge Manager role. They specifically want concise, structured answers as per my coaching style. 
+
+Hmm, I recall from training examples that I should avoid adding extra facts beyond what's relevant to this query. The user's PDF isn't mentioned here, so I'll stick to general industry standards for junior knowledge management roles. 
+
+Let me mentally scan common qualifications: Most junior KM roles require at least a bachelor's degree in relevant fields like information science, business, or IT. But since it's junior level, they often accept degrees from other disciplines too - that's important to mention. 
+
+I should emphasize the practical aspect too. Many companies care more about skills than degrees for entry-level positions. Things like knowledge management fundamentals, documentation skills, and maybe some project experience. 
+
+Wait, the user said ""concise"" so I'll keep it to 3 key points: 1) Typical degree requirements 2) Acceptable alternative paths 3) Skills that matter more for junior roles. 
+
+Better avoid listing specific universities or outdated requirements. And absolutely no markdown - they want clean text. 
+
+*checks mental notes* Right, I'll structure it as: 
+- Core requirement (bachelor's degree) 
+-",0.108597,"Educational requirements typically include a Bachelor's degree in Information Management, Business Administration, or a related field. A Master's degree in Library Science or Information Technology can also be beneficial.",0.586207
+195,Where can I ride roller coasters in the united states?,"Here are some of the places you can ride roller coasters in the united states: Hersheypark in Hershey, Pennsylvania; Universal Studios in Orlando, Florida; Disneyland in Anaheim, California; Cedar Point in Sandusky, Ohio; Busch Gardens in Williamsburg, Virginia; Silver Dollar City, Branson, Missouri; Magic Mountain in Valencia, CA; Kings Island in Mason, Ohio; Dollywood in Pigeon Forge, Tennessee; Knoebels in Elysburg, Pennsylvania; Hersheypark in Hershey, Pennsylvania; Knott’s Berry Farm in Buena Park, California; Sea World in Orlado, Florida; Kennywood in West Mifflin, Pennsylvania; Holiday World in Santa Claus, Indiana; or Carowinds in Charlotte, North Carolina.","Okay, the user is asking where they can ride roller coasters in the United States. Let me think about how to approach this.
+
+First, I need to recall the major amusement parks that have roller coasters. The US has a lot of them, so I should list the top ones that are well-known and have a variety of coasters. Places like Six Flags, Cedar Point, Universal Orlando, but wait, Universal Orlando is in Florida, so that's part of the US. Also, SeaWorld has coasters, and maybe some smaller parks.
+
+Wait, the user might be looking for specific locations. I should focus on the most popular parks that are in the US. Let me list them out: Six Flags Great Adventure in New Jersey, Cedar Point in Ohio, Universal Studios in Florida, SeaWorld in California, and maybe others like Busch Gardens in Maryland. Also, some parks have coasters that are unique, like the ones at Kings Island or Holiday World.
+
+I should make sure to mention that roller coasters are found at amusement parks, so the answer should be about the parks themselves. The user might be planning a trip, so giving a few examples with locations would be helpful. They might not know that some parks are in different states, so specifying",0.161812,"There are many places in the United States where you can ride roller coasters. The most popular places are amusement parks. Some of the most popular amusement parks in the United States are Six Flags, Cedar Point, and Magic Mountain.",0.220588
+1056,"Which of the following are typical ingredients that go into a banana split sundae: oranges, bananas, ice cream, banana bread, maraschino cherries, pickles, whipped cream, chopped nuts, chopped apples, moon shoes","Bananas, ice cream, maraschino cherries, whipped cream, chopped nuts","Okay, the user is asking about typical ingredients for a banana split sundae. Let me recall what a banana split sundae actually is. From what I know, it's a classic dessert that's a mix of bananas, ice cream, and sometimes other toppings. 
+
+Hmm, the list they provided has several items: oranges, bananas, ice cream, banana bread, maraschino cherries, pickles, whipped cream, chopped nuts, chopped apples, moon shoes. I need to go through each one and see which are typical.
+
+First, bananas—definitely a key ingredient. That's the namesake, so that's a yes. Ice cream is also standard; it's the base for the sundae. Whipped cream is commonly added on top, so that's another yes. Maraschino cherries are often used as a garnish in these sundaes, especially for color and flavor. 
+
+Now, what about the others? Oranges—I don't think oranges are typical. Banana splits usually don't include oranges. Banana bread? That's a different dessert, not part of a banana split sundae. Pickles? That's weird—pickles are for sandwiches, not sundaes. Chopped nuts and chopped apples might be",0.096774,"Bananas, ice cream, maraschino cherries, whipped cream, chopped nuts",1.000000
+143,"Reference context: The 149th Boat Race took place on 6 April 2003. Held annually, the Boat Race is a side-by-side rowing race between crews from the Universities of Oxford (in dark blue) and Cambridge (in light greenish blue) along a 4.2-mile (6.8 km) tidal stretch of the River Thames in south-west London. The lead changed twice during the race, which Oxford won by one foot (30 cm), the smallest margin of victory in the history of the event. The close race has been described as ""epic,"" while Olympic gold medalist Steve Redgrave suggested that the race was the ""greatest we will see in our lifetimes."" Umpired by the Boat Race veteran Boris Rankov, the 2003 race was the first to be scheduled on a Sunday. As a result of a collision between the Cambridge boat and a launch, a member of the Cambridge crew was replaced just two days before the race. This was the first Boat Race to feature two sets of brothers on opposing sides. In the reserve race Goldie beat Isis and Oxford won the Women's race.
+Question: Who won the 149th Boat Race?","The 149th Boat Race took place on April 6, 2003 and was held between the Universities of Oxford and Cambridge. Oxford won the face by one foot (30 cm), making it the smallest margin of victory in the history of the event.","Okay, the user is asking who won the 149th Boat Race based on the reference context provided. Let me go through the context carefully.
+
+The context states: ""The 149th Boat Race took place on 6 April 2003."" Then it describes the race details. The key sentence here is: ""Oxford won by one foot (30 cm), the smallest margin of victory in the history of the event."" So Oxford is the winner. 
+
+I should check if there's any mention of Cambridge winning or a tie. The context says ""Oxford won,"" so that's clear. Also, it mentions that this was the first time the race was held on a Sunday and there were some other details like the collision affecting Cambridge's crew, but those don't change the winner. 
+
+The user might be confused if they think the context says something else, but the answer is straightforward here. The question is specifically about who won, and the context directly states Oxford won. 
+
+I need to make sure my response is concise and structured as per the instructions. The user wants a clear answer without extra fluff. So the answer should be ""Oxford"" with a brief note about the margin to confirm it's correct.",0.231405,"Oxford won the 149th Boat Race by one foot, the smallest margin of victory in the history of the event.",0.580645
+962,Are Grizzly bears and Brown bears the same?,"Grizzly bears are actually a subspecies of brown bears (Ursus arctos horribilis). The difference is regional: Bears found inland are referred to as ""grizzlies"", while bears found on the coast are known as brown bears.","Okay, the user is asking if Grizzly bears and Brown bears are the same. Let me recall what I know about bear classifications. 
+
+First, I remember that in common terms, people often use ""brown bear"" to refer to the grizzly bear. But scientifically, they're actually different species. Wait, no—let me think carefully. 
+
+I think the scientific classification is key here. Grizzly bears are a subspecies of brown bears. The brown bear (Ursus arctos) is a species that includes several subspecies across Eurasia and North America. The North American subspecies is called Ursus arctos horribilis, which is the grizzly bear. 
+
+So technically, all grizzly bears are brown bears, but not all brown bears are grizzly bears. The user might be confused because of the common names. They might have heard ""brown bear"" in wildlife contexts and ""grizzly"" in North America, so they're mixing up the terms. 
+
+I should clarify that they're not the same species but part of the same species with different subspecies. Also, it's important to mention that ""grizzly"" is a regional term for the North American subspecies. 
+
+The user's deeper need might be understanding",0.162162,"Yes, Grizzly bears and Brown bears are the same species. They are both Ursus arctus. However, they are different subspecies. Grizzly bears are a subspecies of Brown bears that are found in North America. Brown bears are found in Europe and Asia.",0.311688
+1062,Symptoms of Sick Liver,Skin and eyes that appear jaundice Abdominal pain and swelling Swelling in the legs and ankles Dark urine colour Pale stool colour Chronic fatigue Nausea or vomiting Loss of appetite,"Okay, the user is asking about ""Symptoms of Sick Liver."" Hmm, they probably mean liver disease symptoms rather than a specific medical condition. I should clarify that ""sick liver"" isn't a clinical term - it's likely they're referring to liver dysfunction or liver disease in general. 
+
+First, I recall that liver symptoms can be tricky because they're often non-specific. The user might be a patient worried about their health, or maybe a student studying medicine. Since they didn't specify context, I'll assume general public interest. 
+
+Important to emphasize: This isn't medical advice. I must avoid diagnosing or giving treatment suggestions. The user could be experiencing symptoms themselves - that's concerning. Should I include a warning about seeking professional help? Yes, absolutely. 
+
+Let me structure this clearly: 
+Start by correcting the terminology gently (no jargon), then list common symptoms grouped by system (like abdominal, fatigue etc.), highlight when to see a doctor. Must keep it concise as per instructions - they want structured answers. 
+
+Wait... should I mention that some symptoms overlap with other conditions? Like jaundice could be from gallstones too. But that might overcomplicate. Stick to basics. 
+
+Biggest risk here: User might self-diagn",0.035874,1. Jaundice 2. Vomiting 3. Diarrhea 4. Weight loss 5. Fatigue 6. Itchy skin 7. Dark urine 8. Swollen abdomen 9. Swollen legs 10. Spider-like veins on the skin 11. Redness of the skin 12. Itchy skin 13. Abnormal bleeding 14. Easy bruising 15. Mental confusion 16. Sleeplessness 17. Loss of appetite 18. Nausea 19. Vomiting 20. Diarrhea 21. Weight loss 22. Fatigue 23. Itchy skin 24. Abnormal bleeding 25. Easy bruising 26. Mental confusion 27. Sleeplessness 28. Loss of appetite 29. Nausea 30. Vomiting 31. Diarrhea 32. Weight loss 33. Fatigue 34. Itchy skin 35. Abnormal bleeding 36. Easy bruising 37. Mental confusion 38. Sleeplessness 39. Loss of appetite,0.127660
+771,"Reference context: Elden Ring takes place in the Lands Between, a fictional landmass ruled over by several demigods. It was previously ruled over by the immortal Queen Marika, who acted as keeper of the Elden Ring, a powerful force that manifested as the physical concept of order. When Marika eventually shattered the Elden Ring and disappeared, her demigod children began warring over pieces of the Ring in an event called the Shattering. Each demigod possesses a shard of the Ring called a Great Rune, which corrupts them with power. In the game, the player character is a Tarnished, one of a group of exiles from the Lands Between who are summoned back after the Shattering. As one of the Tarnished, the player must traverse the realm to repair the Elden Ring and become the Elden Lord.
+Question: From the passage provided, what is the name of the group that the player character is a part of?",The player character is a Tarnished.,"Hmm, the user is asking about Elden Ring lore based on a reference context they provided. They want to know what group the player character belongs to. 
+
+Let me scan the context carefully... Ah yes, it says: ""As one of the Tarnished, the player must traverse the realm..."" That's the key phrase. The passage explicitly states the player character is part of the Tarnished group. 
+
+The user seems to be testing precise reading comprehension - they've given me a clean excerpt without extra fluff. Smart framing. They're probably preparing for an interview or studying game lore. 
+
+I should keep it ultra-concise since they emphasized ""concise, structured answers"" in their instructions. No need for extra explanation since the answer is directly stated in the passage. Just the term ""Tarnished"" with minimal context. 
+
+*Double-checks* Yep, the context says ""one of the Tarnished"" - that's the exact group name. No ambiguity here. 
+
+User's probably expecting this for a quiz or interview prep. Good thing they provided clear context - sometimes people mix up ""Tarnished"" with ""Tarnished"" (the term is singular in lore). But here it's correctly spelled as ""Tarnished",0.062827,"The player character is a Tarnished, one of a group of exiles from the Lands Between who are summoned back after the Shattering.",0.413793
+124,What is a difference between alligators and crocodiles?,A difference between alligators and crocodiles is the shape of their heads. Crocodiles have more narrow and longer heads than alligators.,"Okay, the user is asking about the difference between alligators and crocodiles. I need to give a clear, concise answer as a supportive interview coach. 
+
+First, I recall that both are reptiles in the crocodilian family, but they have key distinctions. The most common difference taught in biology is about the nostrils - crocodiles have nostrils that can open while alligators' nostrils are always closed. Wait, no, that's not right. Let me think carefully. 
+
+Actually, the classic distinction is: crocodiles have a bony plate on the upper jaw that alligators lack? No, that's incorrect. I remember now - it's about the fourth toe. Crocodiles have a fourth toe that alligators don't have. But that seems too specific for a general question. 
+
+The most reliable difference for public knowledge is the ""nostril opening"" thing. Crocodiles can open their nostrils to breathe while their mouth is underwater, but alligators have nostrils that stay closed. Wait, no - I think I'm mixing it up. 
+
+Let me mentally check standard sources: Ah yes! The key difference is in the shape of the jaw and the nostrils. Crocodiles have a more pronounced",0.117073,"Alligators and crocodiles are both reptiles that live in the same environment, but they are different in a number of ways. One of the most obvious differences is their appearance. Alligators have a more U-shaped snout, while crocodiles have a V-shaped snout. Another difference is their habitat. Alligators are more commonly found in freshwater environments, while crocodiles are often found in saltwater environments. Alligators are also generally smaller than crocodiles. Finally, alligators are more likely to be found in the northern hemisphere, while crocodiles are more commonly found in the southern hemisphere.",0.191304
+836,Which is a bird or fish: Red snapper or Red kite,"Red kit is a bird, Red snapper is a fish","Okay, the user is asking which is a bird or fish between ""Red snapper"" and ""Red kite"". Hmm, this seems like a straightforward classification question but I should be careful with the names—people often mix up ""snapper"" and ""kite"" in wildlife terms. 
+
+First, I recall that ""red snapper"" is a type of fish—specifically a tropical fish in the snapper family. It's commonly caught in the Gulf of Mexico. Then ""red kite"" is a bird of prey, part of the accipitridae family, known for its distinctive red coloration. 
+
+Wait, the user might be confused because both names have ""red"" and ""kite"" but ""kite"" here is the bird, not the fish. I should emphasize the key distinction: ""snapper"" refers to fish (like in ""snapper fish""), while ""kite"" in this context is the bird. 
+
+The user's phrasing suggests they might be testing basic biology knowledge—maybe a student or someone preparing for trivia. They didn't specify context, but since they said ""bird or fish"", they want clear categorization. No need for extra details unless asked. 
+
+I'll structure the answer as: 
+-",0.095238,"Red snapper is a fish, Red kite is a bird",0.600000
+594,"Which one among the following three words is different to the others: Imaginative, astounding, incredible? Why?","Imaginative is different to astounding and incredible, as it implies something imagined or imagined; astounding and incredible both suggest something extraordinary.","Okay, the user is asking which word is different among ""Imaginative,"" ""astounding,"" and ""incredible."" Let me think about this step by step.
+
+First, I need to recall what each word means. ""Imaginative"" refers to someone who can create ideas or pictures in their mind—like being creative. ""Astounding"" means something that's very impressive or shocking, like a huge achievement. ""Incredible"" usually means something that's amazing or beyond belief, often used to describe something extraordinary.
+
+Hmm, the key here is to figure out the parts of speech. The user might be testing if I can distinguish between adjectives and other word types. Let me check: ""Imaginative"" is an adjective that describes a person or thing. ""Astounding"" is also an adjective, but it's often used to describe something that's very impressive. ""Incredible"" is an adjective too, meaning something is amazing.
+
+Wait, but maybe there's a trick here. Sometimes words can have different meanings or be used in different contexts. Let me think about the categories. All three are adjectives, so that might not be the difference. 
+
+Another angle: the user might be looking for the word that doesn't fit in",0.095694,All three words are synonyms for each other. They all mean something that is very good.,0.054054
+43,"Reference context: The women's freestyle 48 kilograms is a competition featured at the 2017 World Wrestling Championships, and was held in Paris, France on 24 August 2017.
+Question: What is Women's freestyle 48 kg competition featured in 2017 World Wrestling Championships?","The women's freestyle 48 kilograms is a competition featured at the 2017 World Wrestling Championships, and was held in Paris, France on 24 August 2017. This freestyle wrestling competition consisted of a single-elimination tournament, with a repechage used to determine the winners of two bronze medals.","Okay, the user is asking about the Women's freestyle 48 kg competition at the 2017 World Wrestling Championships. Let me recall the reference context they provided. It says that this event was held in Paris, France on August 24, 2017. 
+
+Hmm, the question is straightforward—they want to know what this competition is featured in. The answer should be the 2017 World Wrestling Championships. I need to make sure I'm not adding extra information beyond what's in the reference. 
+
+Wait, the user mentioned that training examples teach response style only. So I shouldn't include any facts from their PDF. Just stick to the structure they want: concise and structured. 
+
+The user's deeper need might be to confirm the event name without confusion. Maybe they're preparing for an interview or studying wrestling events. They want a clear, direct answer without fluff. 
+
+I'll phrase it as: ""The Women's freestyle 48 kilograms competition was featured at the 2017 World Wrestling Championships."" That's concise, matches the reference, and follows the style they want. No extra details. 
+
+Double-checking: the reference says it's a competition at that event, held in Paris on",0.196581,"The women's freestyle 48 kilograms is a competition featured at the 2017 World Wrestling Championships, and was held in Paris, France on 24 August 2017.",0.694444
+41,"Which of the following are continents: Asia, Africa, China, Australia, United States of America, North America, Sri Lanka, Thailand.","The continents are: Asia, Africa, Australia, and North America.","Okay, the user is asking which of the listed items are continents. Let me recall the standard continents first. There are seven continents: Asia, Africa, North America, South America, Antarctica, Europe, and Australia. Sometimes people consider Australia as part of Oceania, but in this context, the question seems to be using the traditional seven.
+
+Looking at the list: Asia, Africa, China, Australia, United States of America, North America, Sri Lanka, Thailand. 
+
+First, Asia and Africa are definitely continents. Then North America is also a continent. Australia is a continent too, though it's often called Oceania in some contexts, but here it's listed as Australia, so I'll count it as a continent. 
+
+China is a country, not a continent. United States of America is a country. Sri Lanka is a country (island nation). Thailand is also a country. So the continents in the list are Asia, Africa, Australia, and North America.
+
+Wait, the user might be confused about Australia. In some classifications, Australia is part of Oceania, but the question lists ""Australia"" as an option, so I should treat it as a continent here. Also, North America is listed separately from South America, so that",0.088670,"Asia, Africa, Australia, North America are continents. China, United States of America, Sri Lanka, Thailand are countries.",0.384615
+132,"Which of the following two-dimensional shapes are made using only curved lines? And which use only straight lines? oval, rectangle, square, pentagon, circle and rhombus.","The oval and circle are made using only curved lines. The square, pentagon, rectangle and rhombus are made using only straight lines.","Okay, the user is asking about two-dimensional shapes and whether they're made with only curved lines or only straight lines. They listed: oval, rectangle, square, pentagon, circle, and rhombus. 
+
+Hmm, I need to be careful here because some shapes might have both straight and curved elements, but the question seems to be about pure definitions. Let me recall basic geometry. 
+
+First, circle: that's definitely all curved lines—no straight edges. So circle should be ""only curved lines"". 
+
+Oval—I think this is a bit tricky. In common language, ovals are smooth curves, but technically in math, an oval is a type of ellipse which is curved. So oval should be curved only too. 
+
+Rectangle: four straight sides, right angles. So straight lines only. 
+
+Square: same as rectangle—four straight sides. Straight lines only. 
+
+Pentagon: five straight sides. Straight lines only. 
+
+Rhombus: four straight sides, all equal length. Straight lines only. 
+
+Wait, but the user said ""oval"" – is that always curved? I remember that in some contexts, ""oval"" might be confused with something else, but in standard geometry terms, it's a closed curve with no straight",0.134615,"The shapes that are made using only curved lines are the oval and the circle. The shapes that are made using only straight lines are the rectangle, square, pentagon and rhombus.",0.566038
+312,"Reference context: Couple's Retreat Garden (Chinese: 耦园; pinyin: Ǒu Yuán; Suzhou Wu: Ngeu yoe, Wu Chinese: [ŋøʏ ɦyø]) located in Suzhou city, Jiangsu province, China is a famous classical Chinese garden. It is recognized with other classical Suzhou gardens as a UNESCO World Heritage Site.
+Question: What is the Couple's Retreat Garden?","The original garden was built by Lu Jin, prefect of Baoning district, in 1874. It was purchased by Shen Bingcheng, the magistrate of Susong. who rebuilt it in its current form. He also changed the name to the Couple's Garden Retreat. This name refers to the garden's two parts and alludes to a couple. It is recognized with other classical Suzhou gardens as a UNESCO World Heritage Site. The 0.33 ha garden is divided into an east and west section by the residential core in the middle; an unusual composition for a classical garden. The eccentric design is continued in the form and details of many of the garden buildings, especially the Taoism Tower. The garden is located in the intersection of canals and is surrounded by water on three sides. It is accessible directly from the canal by boat. The West garden is composed of several structures grouped around a small grotto and a Library annex. It is structurally joined to the central residence. East Garden is the main garden of the complex. It consists of a grotto and pond ringed by a covered walkway that connects the structures. A smaller fruit orchard annex is attached.","Okay, the user is asking about the Couple's Retreat Garden. Let me recall the reference context they provided. It says that the Couple's Retreat Garden (Chinese: 耦园; pinyin: Ǒu Yuán; Suzhou Wu: Ngeu yoe, Wu Chinese: [ŋøʏ ɦyø]) is located in Suzhou city, Jiangsu province, China. It's a famous classical Chinese garden and part of the UNESCO World Heritage Site along with other classical Suzhou gardens.
+
+Hmm, the user wants a concise, structured answer as per the instructions. They mentioned that training examples teach response style only, so I shouldn't include any facts beyond what's in the context. Wait, but the context here is the reference they gave. Let me check the context again.
+
+The context states it's a famous classical Chinese garden in Suzhou, Jiangsu, China, and recognized as a UNESCO World Heritage Site with other classical Suz as a site. So the answer should be structured clearly.
+
+The user's question is straightforward: ""What is the Couple's Retreat Garden?"" So I need to define it based on the context. The response should be in English since the question is in English. The context mentions it's a classical Chinese garden in",0.185090,"Couple's Retreat Garden is a famous classical Chinese garden located in Suzhou city, Jiangsu province, China. It is recognized with other classical Suzhou gardens as a UNESCO World Heritage Site.",0.149123

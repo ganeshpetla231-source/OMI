@@ -1,4 +1,4 @@
-export const MAX_RESUME_SIZE_BYTES = 5 * 1024 * 1024;
+export const MAX_RESUME_SIZE_BYTES = 500 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.doc', '.docx']);
 
 export function validateResumeFile(file) {

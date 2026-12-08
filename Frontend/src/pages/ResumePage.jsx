@@ -13,6 +13,7 @@ import { ROUTES } from '../config/routes';
 import { questionsApi } from '../services/api/questionsApi';
 import { resumesApi } from '../services/api/resumesApi';
 import { validateResumeFile } from '../utils/resumeValidation';
+import { useAIInterviewerLauncher } from '../context/AIInterviewerContext';
 
 function extractionValues(value) {
   if (!Array.isArray(value)) return [];
@@ -39,8 +40,8 @@ export default function ResumePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { isAuthenticated, isGuest } = useAuth();
+  const openInterviewer = useAIInterviewerLauncher();
   const fileInput = useRef(null);
-  const [online, setOnline] = useState(() => navigator.onLine);
   const [resumes, setResumes] = useState([]);
   const [selected, setSelected] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -52,7 +53,7 @@ export default function ResumePage() {
   const [dragging, setDragging] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const [generated, setGenerated] = useState({ resume: null, items: [], loading: false, error: null });
-  const canManage = Boolean(isAuthenticated && !isGuest && online);
+  const canManage = Boolean(isAuthenticated && !isGuest);
 
   const loadResumes = async () => {
     if (!canManage) return;
@@ -70,17 +71,6 @@ export default function ResumePage() {
   };
 
   useEffect(() => {
-    const handleOnline = () => setOnline(true);
-    const handleOffline = () => setOnline(false);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
-
-  useEffect(() => {
     if (canManage) void loadResumes();
     else {
       setResumes([]);
@@ -96,7 +86,7 @@ export default function ResumePage() {
       return;
     }
     if (!canManage) {
-      setUploadError(!online ? t('resume.internetRequired') : t('resume.accountRequired'));
+      setUploadError(t('resume.accountRequired'));
       return;
     }
     setUploading(true);
@@ -165,11 +155,6 @@ export default function ResumePage() {
           <h2 className="text-lg font-semibold">{t('resume.accountRequiredTitle')}</h2>
           <p className="mt-2 text-sm text-muted dark:text-muted-dark">{t('resume.accountRequired')}</p>
           <Link className="mt-4 inline-flex min-h-touch items-center rounded-lg bg-primary px-4 font-medium text-white hover:bg-primary-hover" to={ROUTES.LOGIN}>{t('resume.signIn')}</Link>
-        </Card>
-      ) : !online ? (
-        <Card className="mt-6" role="status">
-          <h2 className="text-lg font-semibold">{t('resume.internetRequiredTitle')}</h2>
-          <p className="mt-2 text-sm text-muted dark:text-muted-dark">{t('resume.internetRequired')}</p>
         </Card>
       ) : (
         <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.2fr)]">
@@ -250,6 +235,24 @@ export default function ResumePage() {
                 </div>
                 <Button className="mt-6" disabled={!['completed', 'partial'].includes(selected.extractionStatus) || !extractionValues(extracted.skills).length} onClick={() => { void generateQuestions(selected); }}>
                   {t('resume.generateQuestions')}
+                </Button>
+                <Button
+                  className="ml-2 mt-6"
+                  variant="secondary"
+                  disabled={!['completed', 'partial'].includes(selected.extractionStatus)}
+                  onClick={() => openInterviewer({
+                    mode: 'interview',
+                    message: 'Practice interview questions based on my resume.',
+                    contextText: [
+                      `Resume: ${selected.originalName}`,
+                      `Skills: ${extractionValues(extracted.skills).join(', ')}`,
+                      `Projects: ${extractionValues(extracted.projects).join('; ')}`,
+                      `Experience: ${extractionValues(extracted.experience).join('; ')}`,
+                      `Education: ${extractionValues(extracted.education).join('; ')}`,
+                    ].join('\n').slice(0, 5000),
+                  })}
+                >
+                  {t('aiInterviewer.practiceResume')}
                 </Button>
               </Card>
             ) : <EmptyState title={t('resume.detailsTitle')} description={t('resume.selectResume')} />}

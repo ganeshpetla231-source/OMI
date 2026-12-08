@@ -13,6 +13,7 @@ import { useTranslation } from '../context/LanguageContext';
 import { answersApi } from '../services/api/answersApi';
 import { reportsApi } from '../services/api/reportsApi';
 import { reportFilename, reportScore, saveBlob } from '../utils/reportUtils';
+import { useAIInterviewerLauncher } from '../context/AIInterviewerContext';
 
 function average(items, selector) {
   const scores = items.map(selector).filter((value) => Number.isFinite(Number(value)));
@@ -33,6 +34,7 @@ function voiceMetricsExist(report, results) {
 export default function ReportDetailsPage() {
   const { id } = useParams();
   const { t } = useTranslation();
+  const openInterviewer = useAIInterviewerLauncher();
   const toast = useToast();
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -193,13 +195,37 @@ export default function ReportDetailsPage() {
         </div>
         <div className="no-print flex flex-wrap items-center gap-2">
           <EvaluationMethodBadge method={report.method || results[0]?.evaluation?.method} />
+          <Button
+            variant="secondary"
+            onClick={() => openInterviewer({
+              mode: 'doubt',
+              message: 'Explain my interview report and suggest what I should practice next.',
+              contextText: JSON.stringify({
+                title: report.title,
+                category: report.category,
+                role: report.jobRole,
+                scores: report.scores,
+                strengths: report.strengths,
+                weaknesses: report.weaknesses,
+                suggestions: report.suggestions,
+                questions: results.map((item) => ({
+                  question: item.questionText,
+                  answer: item.answerText,
+                  score: item.evaluation?.score,
+                  feedback: item.evaluation?.explanation,
+                })),
+              }).slice(0, 5000),
+            })}
+          >
+            {t('aiInterviewer.explainReport')}
+          </Button>
           <Button onClick={() => { void downloadPdf(); }}><Download aria-hidden="true" className="h-4 w-4" />{t('reports.downloadPdf')}</Button>
         </div>
       </header>
 
       <section aria-labelledby="report-scores-title">
         <h2 id="report-scores-title" className="sr-only">{t('reports.scoreSummary')}</h2>
-        <div className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900 sm:grid-cols-3">
+        <div className="glass-panel grid gap-4 rounded-2xl border p-5 sm:grid-cols-3">
           <ScoreRing value={total} label={t('reports.totalScore')} />
           <ScoreRing value={content} label={t('reports.contentScore')} />
           <ScoreRing value={communication} label={t('reports.communicationScore')} />
@@ -232,7 +258,7 @@ export default function ReportDetailsPage() {
               const questionIndex = Number(result.questionIndex ?? index);
               const comparison = comparisons[questionIndex];
               return (
-                <details key={result.questionId || questionIndex} className="group rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+                <details key={result.questionId || questionIndex} className="glass-panel group rounded-2xl border">
                   <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 p-4 font-semibold">
                     <span>{t('reports.questionNumber', { number: questionIndex + 1 })}. {result.questionText || t('reports.question')}</span>
                     <span className="flex items-center gap-2"><ScoreBadge score={evaluation.score} />{t('reports.expandQuestion')}</span>
@@ -255,7 +281,7 @@ export default function ReportDetailsPage() {
                         ) : <p className="mt-2 text-sm text-muted dark:text-muted-dark">{t('reports.none')}</p>}
                       </div>
                     </div>
-                    {evaluation.explanation && <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800">{evaluation.explanation}</p>}
+                    {evaluation.explanation && <p className="mt-4 rounded-lg bg-white/40 p-3 text-sm backdrop-blur-md dark:bg-white/5">{evaluation.explanation}</p>}
                     {evaluation.sampleAnswer && (
                       <div className="mt-4">
                         <h3 className="font-semibold">{t('reports.sampleAnswer')}</h3>
@@ -269,7 +295,7 @@ export default function ReportDetailsPage() {
                       </div>
                     )}
                     {comparison && (
-                      <p role="status" className="mt-4 flex items-center gap-2 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800">
+                      <p role="status" className="mt-4 flex items-center gap-2 rounded-lg bg-white/40 p-3 text-sm backdrop-blur-md dark:bg-white/5">
                         {comparison.delta > 0 ? <ArrowUp aria-hidden="true" className="h-4 w-4 text-success" /> : comparison.delta < 0 ? <ArrowDown aria-hidden="true" className="h-4 w-4 text-danger" /> : null}
                         {t('reports.retryComparison', { previous: comparison.previous?.score ?? 0, current: comparison.current.score, delta: Math.abs(comparison.delta), direction: comparison.delta > 0 ? t('reports.up') : comparison.delta < 0 ? t('reports.down') : t('reports.unchanged') })}
                       </p>

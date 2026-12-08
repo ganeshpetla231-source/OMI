@@ -1,7 +1,7 @@
 import { openDB } from 'idb';
 
 export const OFFLINE_DATABASE_NAME = 'talkready-offline-store';
-export const OFFLINE_DATABASE_VERSION = 2;
+export const OFFLINE_DATABASE_VERSION = 3;
 
 const STORES = {
   questions: 'questions',
@@ -14,13 +14,14 @@ const STORES = {
   syncQueue: 'syncQueue',
   settings: 'settings',
   guest: 'guest',
+  interviewerSessions: 'interviewerSessions',
 };
 
 const legacyDatabases = [
   { name: 'talkready-question-cache', stores: ['questions', 'questionMeta'], mapping: { questionMeta: 'meta' } },
   { name: 'talkready-interview-store', stores: ['interviews', 'answers', 'answerSyncQueue'], mapping: { answerSyncQueue: 'syncQueue' } },
 ];
-const scopedStores = new Set(['interviews', 'answers', 'reports', 'notes', 'resumes', 'syncQueue', 'settings', 'guest']);
+const scopedStores = new Set(['interviews', 'answers', 'reports', 'notes', 'resumes', 'syncQueue', 'settings', 'guest', 'interviewerSessions']);
 
 const memoryStores = new Map(Object.values(STORES).map((name) => [name, new Map()]));
 let databasePromise;
@@ -95,6 +96,7 @@ async function openOfflineDatabase() {
           syncQueue: 'id',
           settings: 'key',
           guest: 'key',
+          interviewerSessions: 'id',
         })) {
           if (!database.objectStoreNames.contains(store)) database.createObjectStore(store, { keyPath });
         }

@@ -8,7 +8,7 @@ export function Navbar() {
   const { t } = useTranslation();
   const { isAuthenticated } = useAuth();
   return (
-    <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
+    <header className="glass-navigation border-b">
       <div className="container flex min-h-16 items-center justify-between gap-4">
         <Link to="/" className="rounded-md text-lg font-bold tracking-tight text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
           {t('app.name')}

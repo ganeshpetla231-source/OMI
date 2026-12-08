@@ -2,11 +2,11 @@ import { apiClient } from './client';
 import { clearCurrentUserData, clearQuestionCache, getLocalSettings, saveLocalSettings } from '../offline/profileSettings';
 import { GUEST_MODE_KEY, getStoredToken } from '../../utils/authStorage';
 import { enqueueSyncOperation } from '../offline/syncQueue';
+import { deleteAllLocalDocuments } from '../localDocumentsApi';
 
 function localOnly() {
   return localStorage.getItem(GUEST_MODE_KEY) === 'true'
     || !getStoredToken()
-    || !navigator.onLine
     || import.meta.env.VITE_USE_MOCK === 'true';
 }
 
@@ -55,7 +55,10 @@ export const realSettingsApi = {
     return settings;
   },
   async deleteData() {
-    const result = await apiClient.delete('/settings/data', { data: { confirm: 'DELETE' } });
+    const [result] = await Promise.all([
+      apiClient.delete('/settings/data', { data: { confirm: 'DELETE' } }),
+      deleteAllLocalDocuments(),
+    ]);
     await clearDataLocally();
     return result.data;
   },
@@ -65,14 +68,12 @@ export const mockSettingsApi = {
   get: getLocalSettings,
   update: updateLocally,
   async deleteData() {
+    await deleteAllLocalDocuments();
     return clearDataLocally();
   },
 };
 
 async function call(method, args) {
-  if (method === 'deleteData' && shouldQueueLocalChanges() && !navigator.onLine) {
-    throw new Error('Connect to the internet before deleting your server data.');
-  }
   if (localOnly()) return method === 'update'
     ? updateLocally(args[0], true)
     : mockSettingsApi[method](...args);

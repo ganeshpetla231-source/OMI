@@ -28,6 +28,7 @@ vi.mock('../offline/localQuestions', () => ({
 describe('questionsApi', () => {
   beforeEach(() => {
     localStorage.clear();
+    localStorage.setItem('talkready_token', 'signed-in-token');
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
     vi.stubEnv('VITE_USE_MOCK', 'false');
     vi.clearAllMocks();
@@ -53,6 +54,8 @@ describe('questionsApi', () => {
       search: 'binary',
       page: 2,
       limit: 10,
+      includeInactive: true,
+      isActive: false,
     })).resolves.toMatchObject({
       items: [{ id: 'remote-1' }],
       pagination: { page: 2, total: 11 },
@@ -81,11 +84,27 @@ describe('questionsApi', () => {
     await expect(questionsApi.list({ category: 'coding', page: 1, limit: 10 })).resolves.toMatchObject({
       items: [{ id: 'cached-1' }],
       offline: true,
+      apiError: { message: 'offline' },
+    });
+  });
+
+  it('uses seeded categories and job roles when the server taxonomy is empty', async () => {
+    apiClient.get.mockResolvedValue({ data: { items: [] } });
+
+    await expect(questionsApi.getCategories()).resolves.toMatchObject({
+      items: ['coding'],
+      offline: true,
+    });
+    await expect(questionsApi.getRoles({ category: 'coding' })).resolves.toMatchObject({
+      items: ['Backend Developer'],
+      offline: true,
     });
   });
 
   it('uses the local random-question selector while offline', async () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    localStorage.removeItem('talkready_token');
+    localStorage.setItem('talkready_guest_mode', 'true');
 
     await expect(questionsApi.random({ category: 'coding', count: 1 })).resolves.toMatchObject({
       items: [{ id: 'cached-random' }],
@@ -93,6 +112,20 @@ describe('questionsApi', () => {
     });
     expect(randomLocalQuestions).toHaveBeenCalledWith({ category: 'coding', count: 1 });
     expect(apiClient.get).not.toHaveBeenCalled();
+  });
+
+  it('uses the local OMI backend for signed-in question requests while internet is unavailable', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    localStorage.setItem('talkready_token', 'local-backend-token');
+    apiClient.get.mockResolvedValue({
+      data: { items: [{ id: 'local-server-question', text: 'Question from local MongoDB' }] },
+    });
+
+    await expect(questionsApi.list({ category: 'coding' })).resolves.toMatchObject({
+      items: [{ id: 'local-server-question' }],
+      offline: false,
+    });
+    expect(apiClient.get).toHaveBeenCalledWith('/questions', { params: { category: 'coding' } });
   });
 
   it('does not hide validation failures behind cached results', async () => {
@@ -116,7 +149,8 @@ describe('questionsApi', () => {
     const result = await questionsApi.list({ category: 'coding', page: 1, limit: 20 });
 
     expect(categories.items).toContain('coding');
-    expect(result.items).toHaveLength(12);
+    expect(result.items).toHaveLength(20);
+    expect(result.pagination).toEqual({ page: 1, limit: 20, total: 24, pages: 2 });
     expect(result.items.every((question) => question.category === 'coding')).toBe(true);
   });
 });

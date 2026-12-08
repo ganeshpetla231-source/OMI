@@ -1,12 +1,14 @@
 import { apiClient } from './client';
 import {
+  getInterviewIdMapping,
   getLocalReport,
   listLocalReports,
   removeLocalInterviewData,
   saveLocalReport,
 } from '../offline/localInterviewStore';
 import { GUEST_MODE_KEY, getStoredToken } from '../../utils/authStorage';
-import { cancelQueuedInterview, enqueueSyncOperation } from '../offline/syncQueue';
+import { cancelQueuedInterview, enqueueSyncOperation, getSyncQueue } from '../offline/syncQueue';
+import { normalizePagination } from './pagination';
 
 function filenameFromContentDisposition(header) {
   if (!header) return null;
@@ -26,10 +28,68 @@ function scoreOf(report) {
   return Number.isFinite(value) ? value : null;
 }
 
+function reportWithInterviewId(report) {
+  const interview = report.interview;
+  const interviewId = report.interviewId
+    || (typeof interview === 'string' ? interview : interview?.id || interview?._id);
+  const category = report.category
+    || interview?.category
+    || ['hr', 'technical', 'general', 'communication', 'coding']
+      .find((value) => report.title?.startsWith(`${value} Interview -`));
+  return {
+    ...report,
+    ...(interviewId ? { interviewId: String(interviewId) } : {}),
+    ...(category ? { category } : {}),
+  };
+}
+
+function dateFromPeriod(value) {
+  const dateOnly = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  return dateOnly
+    ? new Date(`${value}T00:00:00`)
+    : new Date(value);
+}
+
 async function cacheReport(report) {
   if (!report?.id) throw new Error('The server returned a report without an ID.');
-  const cached = await getLocalReport(report.id);
-  return saveLocalReport({ ...cached, ...report });
+  const normalized = reportWithInterviewId(report);
+  const cached = await getLocalReport(normalized.id);
+  return saveLocalReport({ ...cached, ...normalized });
+}
+
+function reportItems(response) {
+  const payload = response.data;
+  const items = Array.isArray(payload) ? payload : payload?.items || payload?.reports || [];
+  return items.map(reportWithInterviewId);
+}
+
+async function pendingDeletedInterviewIds() {
+  const pending = new Set();
+  for (const entry of await getSyncQueue()) {
+    if (entry.type !== 'interview.remove' || entry.status === 'synced') continue;
+    pending.add(entry.localId);
+    if (localReportId(entry.localId)) {
+      const serverId = await getInterviewIdMapping(entry.localId);
+      if (serverId) pending.add(serverId);
+    }
+  }
+  return pending;
+}
+
+function withoutPendingDeletes(reports, pending) {
+  return reports.filter((report) => !pending.has(report.interviewId));
+}
+
+function filteredReports(items, filters) {
+  return items.filter((report) => (
+    (!filters.category || report.category === filters.category)
+    && (!filters.from || String(report.createdAt || '').slice(0, 10) >= String(filters.from))
+    && (!filters.to || String(report.createdAt || '').slice(0, 10) <= String(filters.to))
+  ));
+}
+
+function hasReportFilters(filters) {
+  return Boolean(filters.category || filters.from || filters.to);
 }
 
 function periodStart(date, period) {
@@ -92,15 +152,21 @@ function buildProgress(reports, period = 'weekly') {
 }
 
 function completeProgressPeriods(payload, requestedPeriod) {
-  const period = payload.period === 'monthly' || requestedPeriod === 'monthly' ? 'monthly' : 'weekly';
+  const period = ['month', 'monthly'].includes(payload.period)
+    || ['month', 'monthly'].includes(requestedPeriod)
+    ? 'monthly'
+    : 'weekly';
   const defaults = buildProgress([], period).points;
-  const source = Array.isArray(payload.points) ? payload.points : [];
+  const source = Array.isArray(payload.points)
+    ? payload.points
+    : Array.isArray(payload.data) ? payload.data : [];
   const byKey = new Map(defaults.map((point) => [point.key, { ...point }]));
   const unmatched = [];
   for (const point of source) {
-    const rawDate = point.key || point.date || point.startDate;
-    const key = rawDate && !Number.isNaN(new Date(rawDate).getTime())
-      ? periodKey(new Date(rawDate), period)
+    const rawDate = point.key || point.date || point.startDate || point.period;
+    const date = rawDate ? dateFromPeriod(rawDate) : null;
+    const key = date && !Number.isNaN(date.getTime())
+      ? periodKey(date, period)
       : null;
     const target = key ? byKey.get(key) : null;
     if (target) {
@@ -110,7 +176,7 @@ function completeProgressPeriods(payload, requestedPeriod) {
         total: Number(point.total ?? point.averageScore ?? point.score) || 0,
         content: Number(point.content ?? point.contentScore) || 0,
         communication: Number(point.communication ?? point.communicationScore) || 0,
-        interviews: Number(point.interviews ?? point.count) || 0,
+        interviews: Number(point.interviews ?? point.interviewCount ?? point.count) || 0,
       });
     } else {
       unmatched.push(point);
@@ -118,8 +184,8 @@ function completeProgressPeriods(payload, requestedPeriod) {
   }
   if (unmatched.length) {
     const available = [...byKey.values()].filter((point) => !source.some((item) => {
-      const date = item.key || item.date || item.startDate;
-      return date && periodKey(new Date(date), period) === point.key;
+      const date = item.key || item.date || item.startDate || item.period;
+      return date && periodKey(dateFromPeriod(date), period) === point.key;
     }));
     unmatched.slice(-available.length).forEach((point, index) => {
       const target = available[available.length - unmatched.slice(-available.length).length + index];
@@ -128,7 +194,7 @@ function completeProgressPeriods(payload, requestedPeriod) {
         total: Number(point.total ?? point.averageScore ?? point.score) || 0,
         content: Number(point.content ?? point.contentScore) || 0,
         communication: Number(point.communication ?? point.communicationScore) || 0,
-        interviews: Number(point.interviews ?? point.count) || 0,
+        interviews: Number(point.interviews ?? point.interviewCount ?? point.count) || 0,
       });
     });
   }
@@ -139,24 +205,73 @@ function completeProgressPeriods(payload, requestedPeriod) {
 
 const realReportsApi = {
   async list(filters = {}) {
-    const response = await apiClient.get('/reports', { params: filters });
-    const payload = response.data;
-    const items = Array.isArray(payload) ? payload : payload?.items || payload?.reports || [];
-    await Promise.all(items.map(cacheReport));
+    const page = Math.max(1, Number(filters.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(filters.limit) || 20));
+    if (!hasReportFilters(filters)) {
+      const response = await apiClient.get('/reports', { params: { page, limit } });
+      const allItems = reportItems(response);
+      const items = withoutPendingDeletes(allItems, await pendingDeletedInterviewIds());
+      await Promise.all(items.map(cacheReport));
+      const serverPagination = response.pagination || response.data?.pagination || {};
+      const pagination = {
+        ...serverPagination,
+        total: Math.max(0, Number(serverPagination.total ?? allItems.length) - allItems.length + items.length),
+      };
+      return {
+        items,
+        pagination: normalizePagination(pagination, {
+          page,
+          limit,
+          total: items.length,
+        }),
+        offline: false,
+      };
+    }
+
+    const allItems = [];
+    let currentPage = 1;
+    let totalPages = 1;
+    while (currentPage <= totalPages) {
+      const response = await apiClient.get('/reports', { params: { page: currentPage, limit: 100 } });
+      const items = reportItems(response);
+      allItems.push(...items);
+      const pagination = response.pagination || response.data?.pagination;
+      totalPages = Number(pagination?.totalPages ?? pagination?.pages)
+        || (items.length === 100 ? currentPage + 1 : currentPage);
+      currentPage += 1;
+    }
+    const visibleItems = withoutPendingDeletes(allItems, await pendingDeletedInterviewIds());
+    await Promise.all(visibleItems.map(cacheReport));
+    const filtered = filteredReports(visibleItems, filters);
+    const pages = Math.ceil(filtered.length / limit);
+    const selectedPage = pages ? Math.min(page, pages) : 1;
     return {
-      items,
-      pagination: response.pagination || payload?.pagination,
+      items: filtered.slice((selectedPage - 1) * limit, selectedPage * limit),
+      pagination: {
+        page: selectedPage,
+        limit,
+        total: filtered.length,
+        totalPages: pages,
+        pages,
+        hasNext: selectedPage < pages,
+        hasPrev: selectedPage > 1,
+      },
       offline: false,
     };
   },
   async get(id) {
     const response = await apiClient.get(`/reports/${encodeURIComponent(id)}`);
-    const report = response.data?.report || response.data;
+    const report = reportWithInterviewId(response.data?.report || response.data);
+    if ((await pendingDeletedInterviewIds()).has(report.interviewId)) {
+      const error = new Error('Report not found.');
+      error.status = 404;
+      throw error;
+    }
     await cacheReport(report);
     return { report, offline: false };
   },
   async download(id) {
-    const response = await apiClient.get(`/reports/${encodeURIComponent(id)}/pdf`, { responseType: 'blob' });
+    const response = await apiClient.get(`/reports/${encodeURIComponent(id)}/download`, { responseType: 'blob' });
     return {
       blob: response.data,
       filename: filenameFromContentDisposition(response.headers?.['content-disposition']),
@@ -164,11 +279,13 @@ const realReportsApi = {
     };
   },
   async progress(filters = {}) {
-    const response = await apiClient.get('/reports/progress', { params: filters });
+    const period = filters.period === 'monthly' || filters.period === 'month' ? 'month' : 'week';
+    const response = await apiClient.get('/reports/progress', { params: { period } });
     return { ...completeProgressPeriods(response.data || {}, filters.period), offline: false };
   },
   async remove(id) {
     const { report } = await this.get(id);
+    if (!report.interviewId) throw new Error('The report does not include its interview ID.');
     await apiClient.delete(`/interviews/${encodeURIComponent(report.interviewId)}`);
     await cancelQueuedInterview(report.interviewId);
     await removeLocalInterviewData(report.interviewId, id);
@@ -208,7 +325,7 @@ const localReportsApi = {
       error.code = 'REPORT_NOT_FOUND';
       throw error;
     }
-    return { report, offline: true };
+    return { report: reportWithInterviewId(report), offline: true };
   },
   async download(id) {
     const { report } = await this.get(id);
@@ -218,23 +335,34 @@ const localReportsApi = {
     const reports = await listLocalReports();
     return { ...buildProgress(reports, filters.period), offline: true };
   },
-  async remove(id) {
+  async remove(id, { deferServerDelete = false } = {}) {
     const { report } = await this.get(id);
+    const mappedInterviewId = localReportId(report.interviewId)
+      ? await getInterviewIdMapping(report.interviewId)
+      : null;
+    const serverInterviewId = mappedInterviewId || (!localReportId(report.interviewId) ? report.interviewId : null);
+    const shouldSync = Boolean(serverInterviewId) && !isGuest() && Boolean(getStoredToken())
+      && import.meta.env.VITE_USE_MOCK !== 'true';
     await cancelQueuedInterview(report.interviewId);
-    if (!localReportId(report.interviewId) && !isGuest() && getStoredToken()
-      && typeof navigator !== 'undefined' && navigator.onLine
-      && import.meta.env.VITE_USE_MOCK !== 'true') {
-      await apiClient.delete(`/interviews/${encodeURIComponent(report.interviewId)}`);
+    if (serverInterviewId && serverInterviewId !== report.interviewId) {
+      await cancelQueuedInterview(serverInterviewId);
+    }
+    if (shouldSync && !deferServerDelete) {
+      try {
+        await apiClient.delete(`/interviews/${encodeURIComponent(serverInterviewId)}`);
+      } catch (error) {
+        if (error?.status !== 404 && !shouldFallback(error)) throw error;
+        if (error?.status !== 404) deferServerDelete = true;
+      }
     }
     await removeLocalInterviewData(report.interviewId, id);
-    if (!localReportId(report.interviewId) && !isGuest() && getStoredToken()
-      && typeof navigator !== 'undefined' && !navigator.onLine) {
-      await enqueueSyncOperation('interview.remove', { localId: report.interviewId }, {
-        localId: report.interviewId,
-        idempotencyKey: `interview.remove:${report.interviewId}`,
+    if (shouldSync && deferServerDelete) {
+      await enqueueSyncOperation('interview.remove', { localId: serverInterviewId }, {
+        localId: serverInterviewId,
+        idempotencyKey: `interview.remove:${serverInterviewId}`,
       });
     }
-    return { id, offline: true };
+    return { id, offline: deferServerDelete };
   },
 };
 
@@ -257,8 +385,8 @@ async function invoke(method, args) {
   try {
     return await selected[method](...args);
   } catch (error) {
-    if (method === 'remove') throw error;
     if (selected === localReportsApi || import.meta.env.VITE_USE_MOCK === 'true' || !shouldFallback(error)) throw error;
+    if (method === 'remove') return localReportsApi.remove(args[0], { deferServerDelete: true });
     return localReportsApi[method](...args);
   }
 }

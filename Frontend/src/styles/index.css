@@ -22,6 +22,108 @@ body,
 
 body {
   min-height: 100vh;
+  position: relative;
+  isolation: isolate;
+  background-color: #21170f;
+}
+
+body::before,
+body::after {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  content: '';
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgb(18 11 5 / 62%), rgb(20 12 6 / 70%)),
+    url('/omi-mock-interview-background.jpeg');
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+body::before {
+  inset: -24px;
+  filter: blur(18px);
+  background-size: cover;
+}
+
+body::after {
+  background-size: 100% 100%;
+}
+
+body.home-page-active::after {
+  animation: omi-home-photo-zoom 22s ease-in-out infinite alternate;
+}
+
+@keyframes omi-home-photo-zoom {
+  from {
+    background-size: 100% 100%, 100% 100%;
+  }
+
+  to {
+    background-size: 100% 100%, 103% 103%;
+  }
+}
+
+.glass-panel {
+  border-color: rgb(215 183 137 / 40%);
+  background-color: rgb(255 248 235 / 80%);
+  box-shadow: 0 16px 40px rgb(34 22 11 / 22%);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+
+.dark .glass-panel {
+  border-color: rgb(238 203 147 / 20%);
+  background-color: rgb(38 27 18 / 82%);
+}
+
+.glass-navigation {
+  border-color: rgb(215 183 137 / 35%);
+  background-color: rgb(255 248 235 / 68%);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+
+.dark .glass-navigation {
+  border-color: rgb(238 203 147 / 18%);
+  background-color: rgb(29 20 13 / 84%);
+}
+
+.app-layout main header {
+  border: 1px solid rgb(215 183 137 / 40%);
+  border-radius: 1rem;
+  padding: 1.25rem;
+  background-color: rgb(255 248 235 / 80%);
+  box-shadow: 0 16px 40px rgb(34 22 11 / 22%);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+
+.dark .app-layout main header {
+  border-color: rgb(238 203 147 / 20%);
+  background-color: rgb(38 27 18 / 82%);
+}
+
+@media print {
+  body {
+    background: white !important;
+  }
+
+  body::before,
+  body::after {
+    display: none !important;
+  }
+
+  .glass-panel,
+  .glass-navigation,
+  .app-layout main header {
+    border-color: #cbd5e1 !important;
+    background: white !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
 }
 
 button,
@@ -74,5 +176,295 @@ textarea {
     .report-page details > * {
       display: block !important;
     }
+  }
+
+  .omi-welcome-intro {
+    animation: omi-welcome-fade 1.1s ease-out both;
+  }
+
+  .avik-wave {
+    display: inline-flex;
+    height: 16px;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .avik-wave > span {
+    width: 2px;
+    height: 13px;
+    border-radius: 9999px;
+    background: #fcd34d;
+    transform-origin: center;
+    transition: transform 90ms linear;
+  }
+
+  .avik-wave:not(.avik-wave--active) > span {
+    background: rgb(255 255 255 / 70%);
+  }
+
+  .avik-wave--active[data-amplitude="indicator"] > span {
+    animation: avik-wave-pulse 620ms ease-in-out infinite alternate;
+  }
+
+  .avik-wave--active[data-amplitude="indicator"] > span:nth-child(2n) {
+    animation-delay: 110ms;
+  }
+
+  .avik-wave--active[data-amplitude="indicator"] > span:nth-child(3n) {
+    animation-delay: 220ms;
+  }
+
+  @keyframes omi-welcome-fade {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes avik-wave-pulse {
+    from {
+      transform: scaleY(0.25);
+    }
+
+    to {
+      transform: scaleY(1);
+    }
+  }
+}
+
+.interviewer-mouth--animated {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: interviewer-mouth-cycle 180ms ease-in-out infinite alternate;
+}
+
+.home-page__photo-effect {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(ellipse, rgb(251 191 36 / 38%), transparent 68%),
+    radial-gradient(ellipse, rgb(129 140 248 / 38%), transparent 68%);
+  background-position: -75% 35%, 175% 70%;
+  background-size: 54% 135%, 48% 125%;
+  background-repeat: no-repeat;
+  filter: blur(28px) saturate(1.2);
+  opacity: 0.62;
+  mix-blend-mode: screen;
+  animation: omi-home-photo-glow 24s ease-in-out infinite alternate;
+}
+
+.omi-home-hero-animation {
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 72% 25%, rgb(91 33 182 / 24%), transparent 42%),
+    linear-gradient(135deg, #090b12, #15141d 52%, #08090e);
+}
+
+.omi-home-hero-animation::before,
+.omi-home-hero-animation::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  pointer-events: none;
+}
+
+.omi-home-hero-animation::before {
+  z-index: 3;
+  width: 42%;
+  background: linear-gradient(90deg, transparent, rgb(251 191 36 / 16%), rgb(196 181 253 / 24%), transparent);
+  filter: blur(28px);
+  transform: translateX(-150%) skewX(-18deg);
+  animation: omi-home-light-sweep 9s ease-in-out infinite;
+}
+
+.omi-home-hero-animation::after {
+  z-index: 2;
+  background: linear-gradient(180deg, rgb(2 6 23 / 12%), transparent 48%, rgb(2 6 23 / 38%));
+}
+
+.omi-home-hero-animation__haze {
+  position: absolute;
+  width: 48%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  filter: blur(48px);
+  opacity: 0.6;
+  animation: omi-home-haze-drift 12s ease-in-out infinite alternate;
+}
+
+.omi-home-hero-animation__haze--amber {
+  top: 4%;
+  left: 3%;
+  background: rgb(245 158 11 / 38%);
+}
+
+.omi-home-hero-animation__haze--violet {
+  right: -2%;
+  bottom: -16%;
+  background: rgb(99 102 241 / 42%);
+  animation-delay: -6s;
+}
+
+.omi-home-hero-animation__frame {
+  position: absolute;
+  z-index: 1;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 1.25rem;
+  background: linear-gradient(145deg, rgb(255 255 255 / 10%), rgb(255 255 255 / 2%));
+  box-shadow: 0 24px 60px rgb(0 0 0 / 30%), inset 0 1px rgb(255 255 255 / 10%);
+  backdrop-filter: blur(5px);
+}
+
+.omi-home-hero-animation__frame--back {
+  top: 17%;
+  left: 17%;
+  width: 38%;
+  height: 58%;
+  transform: rotate(-11deg);
+  animation: omi-home-frame-float 8s ease-in-out infinite;
+}
+
+.omi-home-hero-animation__frame--front {
+  right: 16%;
+  bottom: 14%;
+  width: 36%;
+  height: 48%;
+  transform: rotate(9deg);
+  animation: omi-home-frame-float 10s ease-in-out -3s infinite reverse;
+}
+
+.omi-home-hero-animation__orbit {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  aspect-ratio: 1;
+  border: 1px solid rgb(255 255 255 / 24%);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.omi-home-hero-animation__orbit--outer {
+  width: 48%;
+  animation: omi-home-orbit 22s linear infinite;
+}
+
+.omi-home-hero-animation__orbit--inner {
+  width: 30%;
+  border-color: rgb(251 191 36 / 35%);
+  animation: omi-home-orbit 16s linear infinite reverse;
+}
+
+.omi-home-hero-animation__orb {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  width: 13%;
+  aspect-ratio: 1;
+  border: 1px solid rgb(255 255 255 / 50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fef3c7, #f59e0b 44%, #7c2d12 100%);
+  box-shadow: 0 0 30px rgb(245 158 11 / 55%), 0 0 90px rgb(245 158 11 / 24%);
+  transform: translate(-50%, -50%);
+  animation: omi-home-orb-pulse 4s ease-in-out infinite;
+}
+
+@keyframes omi-home-photo-glow {
+  0% {
+    background-position: -75% 35%, 175% 70%;
+    opacity: 0.34;
+  }
+
+  50% {
+    background-position: 45% 55%, 45% 30%;
+    opacity: 0.74;
+  }
+
+  100% {
+    background-position: 175% 70%, -75% 45%;
+    opacity: 0.42;
+  }
+}
+
+@keyframes omi-home-light-sweep {
+  0%, 12% {
+    transform: translateX(-150%) skewX(-18deg);
+    opacity: 0;
+  }
+
+  35% {
+    opacity: 1;
+  }
+
+  75%, 100% {
+    transform: translateX(360%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes omi-home-haze-drift {
+  from {
+    transform: translate3d(-8%, 4%, 0) scale(0.9);
+  }
+
+  to {
+    transform: translate3d(12%, -8%, 0) scale(1.12);
+  }
+}
+
+@keyframes omi-home-frame-float {
+  0%, 100% {
+    translate: 0 0;
+  }
+
+  50% {
+    translate: 0 -12px;
+  }
+}
+
+@keyframes omi-home-orbit {
+  from {
+    rotate: 0deg;
+  }
+
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes omi-home-orb-pulse {
+  0%, 100% {
+    scale: 0.88;
+    opacity: 0.82;
+  }
+
+  50% {
+    scale: 1.12;
+    opacity: 1;
+  }
+}
+
+@keyframes interviewer-mouth-cycle {
+  from {
+    transform: scaleY(0.4);
+  }
+
+  to {
+    transform: scaleY(1.7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .interviewer-mouth--animated {
+    animation: none;
   }
 }

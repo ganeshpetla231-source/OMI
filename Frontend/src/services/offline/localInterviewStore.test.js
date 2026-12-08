@@ -63,7 +63,7 @@ describe('local interview store', () => {
     await expect(store.listQueuedAnswers()).resolves.toEqual([]);
   });
 
-  it('completes a five-question mock interview with saved answers', async () => {
+  it('completes a 30-question mock interview with questions appended one at a time', async () => {
     const { mockInterviewsApi } = await import('../mock/interviewsApi');
     const { mockAnswersApi } = await import('../mock/answersApi');
     const interview = await mockInterviewsApi.create({
@@ -79,9 +79,11 @@ describe('local interview store', () => {
       source: 'bank',
     });
     await mockInterviewsApi.start(interview.id);
+    expect(interview.questions).toHaveLength(1);
 
-    for (let questionIndex = 0; questionIndex < interview.questions.length; questionIndex += 1) {
-      const question = interview.questions[questionIndex];
+    let activeInterview = interview;
+    for (let questionIndex = 0; questionIndex < 30; questionIndex += 1) {
+      const question = activeInterview.questions[questionIndex];
       await mockAnswersApi.submit(interview.id, {
         questionId: question.questionId,
         questionIndex,
@@ -90,10 +92,14 @@ describe('local interview store', () => {
         source: 'text',
         timeTakenSeconds: 30,
       });
+      if (questionIndex < 29) {
+        activeInterview = await mockInterviewsApi.nextQuestion(interview.id, { afterQuestionIndex: questionIndex });
+      }
     }
 
     const completed = await mockInterviewsApi.complete(interview.id, { elapsedSeconds: 150 });
-    expect(completed).toMatchObject({ status: 'completed', elapsedSeconds: 150 });
+    expect(completed).toMatchObject({ status: 'completed', elapsedSeconds: 150, questionCount: 30 });
+    expect(completed.questions).toHaveLength(30);
     expect(completed.totalScore).toBeGreaterThan(0);
     expect(completed.totalScore).toBeLessThan(100);
     await expect(mockAnswersApi.list(interview.id)).resolves.toMatchObject({
@@ -124,5 +130,82 @@ describe('local interview store', () => {
       questionId: 'seed-communication-star-01',
       skill: 'STAR method',
     });
+  });
+
+  it('uses local Ollama follow-ups grounded in an active-listening story and the previous answer', async () => {
+    const requests = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url, options) => {
+      requests.push(JSON.parse(options.body));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          question: requests.length === 1
+            ? 'What did the customer report about the problem?'
+            : 'Who helped verify that the fix worked?',
+        }),
+      };
+    }));
+    const store = await import('./localInterviewStore');
+    const interview = await store.createLocalInterview({
+      category: 'communication',
+      jobRole: 'Any role',
+      difficulty: 'beginner',
+      language: 'en',
+      skills: ['Active listening'],
+      source: 'bank',
+    });
+    await store.saveInterviewSnapshot({
+      interview: { ...interview, status: 'in_progress' },
+      answers: { '0': { answerText: 'The client noticed that yesterday’s figures were still shown.' } },
+      currentIndex: 0,
+    });
+
+    const updated = await store.appendLocalInterviewQuestion(interview.id, 0);
+
+    expect(updated.questions).toHaveLength(2);
+    expect(updated.questions[0].text).toContain('Listen to this short story:');
+    expect(updated.questions[1].text).toContain('Listen to this short story:');
+    expect(updated.questions[1].text).toContain('Who helped verify that the fix worked?');
+    expect(requests[0].activityType).toBe('active-listening');
+    expect(requests[1].previousAnswer).toContain('yesterday');
+    expect(requests[1].sourceText).toBe(requests[0].sourceText);
+    expect(requests[1].askedQuestions).toContain('What did the customer report about the problem?');
+    expect(updated.questions[1].text).not.toMatch(/scenario\s+\d+/iu);
+  });
+
+  it('avoids questions from recent communication sessions when using the offline bank', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Local Ollama is unavailable.')));
+    const store = await import('./localInterviewStore');
+    const { listLocalQuestions } = await import('./localQuestions');
+    const recent = await listLocalQuestions({
+      category: 'communication',
+      jobRole: 'Any role',
+      difficulty: 'beginner',
+      skill: 'Clarity',
+      page: 1,
+      limit: Number.MAX_SAFE_INTEGER,
+    });
+    await store.saveInterviewSnapshot({
+      interview: {
+        id: 'local_recent_communication',
+        category: 'communication',
+        updatedAt: new Date().toISOString(),
+        questions: recent.items.map((question) => ({ questionId: question.id, text: question.text })),
+      },
+    });
+
+    const interview = await store.createLocalInterview({
+      category: 'communication',
+      jobRole: 'Any role',
+      difficulty: 'beginner',
+      language: 'en',
+      skills: ['Clarity'],
+      source: 'bank',
+    });
+
+    expect(recent.items.length).toBeGreaterThan(0);
+    expect(recent.items.some((question) => question.text === interview.questions[0].text)).toBe(false);
+    expect(interview.questions[0].text).not.toMatch(/scenario\s+\d+/iu);
   });
 });

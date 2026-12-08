@@ -17,26 +17,43 @@ import {
   getInterviewSnapshot,
   listInterviewSnapshots,
   removeInterviewSnapshot,
+  appendLocalInterviewQuestion,
   saveInterviewSnapshot,
 } from '../offline/localInterviewStore';
 import { GUEST_MODE_KEY } from '../../utils/authStorage';
 import { cancelQueuedInterview, enqueueSyncOperation } from '../offline/syncQueue';
+import {
+  interviewCompletionInput,
+  interviewCreateInput,
+  interviewPauseInput,
+  interviewUpdateInput,
+} from './requestPayloads';
+import { normalizePagination } from './pagination';
+
+const QUESTION_GENERATION_TIMEOUT_MS = 200_000;
 
 const realInterviewsApi = {
   async create(payload) {
-    const { preferredQuestionId, ...requestPayload } = payload;
     const response = await apiClient.post('/interviews', {
-      ...requestPayload,
+      ...interviewCreateInput(payload),
       clientId: payload.clientId || globalThis.crypto?.randomUUID?.(),
-    });
+    }, { timeout: QUESTION_GENERATION_TIMEOUT_MS });
     return response.data?.interview || response.data;
   },
   async list(filters = {}) {
-    const response = await apiClient.get('/interviews', { params: filters });
+    const params = Object.fromEntries(['page', 'limit', 'status', 'category', 'language']
+      .filter((field) => filters[field] !== undefined && filters[field] !== '')
+      .map((field) => [field, filters[field]]));
+    const response = await apiClient.get('/interviews', { params });
     const payload = response.data;
+    const items = Array.isArray(payload) ? payload : payload?.items || payload?.interviews || [];
     return {
-      items: Array.isArray(payload) ? payload : payload?.items || payload?.interviews || [],
-      pagination: response.pagination || payload?.pagination,
+      items,
+      pagination: normalizePagination(response.pagination || payload?.pagination, {
+        page: Number(filters.page) || 1,
+        limit: Number(filters.limit) || items.length,
+        total: items.length,
+      }),
     };
   },
   async get(id) {
@@ -44,23 +61,34 @@ const realInterviewsApi = {
     return response.data?.interview || response.data;
   },
   async update(id, payload) {
-    const response = await apiClient.put(`/interviews/${encodeURIComponent(id)}`, payload);
+    const response = await apiClient.put(`/interviews/${encodeURIComponent(id)}`, interviewUpdateInput(payload));
     return response.data?.interview || response.data;
   },
   async remove(id) {
     const response = await apiClient.delete(`/interviews/${encodeURIComponent(id)}`);
     return response.data?.interview || response.data;
   },
-  async start(id, payload = {}) {
-    const response = await apiClient.post(`/interviews/${encodeURIComponent(id)}/start`, payload);
+  async start(id) {
+    const response = await apiClient.post(`/interviews/${encodeURIComponent(id)}/start`);
     return response.data?.interview || response.data;
   },
   async pause(id, payload = {}) {
-    const response = await apiClient.post(`/interviews/${encodeURIComponent(id)}/pause`, payload);
+    const response = await apiClient.post(`/interviews/${encodeURIComponent(id)}/pause`, interviewPauseInput(payload));
     return response.data?.interview || response.data;
   },
   async complete(id, payload = {}) {
-    const response = await apiClient.post(`/interviews/${encodeURIComponent(id)}/complete`, payload);
+    const response = await apiClient.post(
+      `/interviews/${encodeURIComponent(id)}/complete`,
+      interviewCompletionInput(payload),
+    );
+    return response.data?.interview || response.data;
+  },
+  async nextQuestion(id, payload) {
+    const response = await apiClient.post(
+      `/interviews/${encodeURIComponent(id)}/next-question`,
+      payload,
+      { timeout: QUESTION_GENERATION_TIMEOUT_MS },
+    );
     return response.data?.interview || response.data;
   },
 };
@@ -70,8 +98,7 @@ function isLocalInterview(id) {
 }
 
 function useLocalSource() {
-  return localStorage.getItem(GUEST_MODE_KEY) === 'true'
-    || (typeof navigator !== 'undefined' && !navigator.onLine);
+  return localStorage.getItem(GUEST_MODE_KEY) === 'true';
 }
 
 function sourceApi() {
@@ -85,6 +112,7 @@ function sourceApi() {
       start: startLocalInterview,
       pause: pauseLocalInterview,
       complete: completeLocalInterview,
+      nextQuestion: (id, payload) => appendLocalInterviewQuestion(id, payload.afterQuestionIndex),
     };
   }
   return import.meta.env.VITE_USE_MOCK === 'true' ? mockInterviewsApi : realInterviewsApi;
@@ -236,6 +264,7 @@ async function call(method, args) {
     if (method === 'start') updated = await startLocalInterview(id);
     if (method === 'pause') updated = await pauseLocalInterview(id, args[1]?.elapsedSeconds);
     if (method === 'complete') updated = await completeLocally(id, args[1]);
+    if (method === 'nextQuestion') updated = await appendLocalInterviewQuestion(id, args[1].afterQuestionIndex);
     if (updated && id.startsWith('local_')) {
       if (method === 'remove') await cancelQueuedInterview(id);
       else await queueInterviewOperation(method, id, method === 'complete'
@@ -246,6 +275,9 @@ async function call(method, args) {
   }
 
   if (api !== realInterviewsApi && id && useLocalSource()) {
+    if (method === 'nextQuestion') {
+      return appendLocalInterviewQuestion(id, args[1].afterQuestionIndex);
+    }
     const savedBefore = method === 'remove' ? await getInterviewSnapshot(id) : null;
     const evaluation = method === 'complete' ? await answersApi.evaluate(id) : null;
     const request = evaluation
@@ -313,4 +345,5 @@ export const interviewsApi = {
   start: (id, payload) => call('start', [id, payload]),
   pause: (id, payload) => call('pause', [id, payload]),
   complete: (id, payload) => call('complete', [id, payload]),
+  nextQuestion: (id, payload) => call('nextQuestion', [id, payload]),
 };

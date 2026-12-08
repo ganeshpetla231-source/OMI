@@ -1,4 +1,4 @@
-# TalkReady Shared API Contract (Proposed Draft)
+# OMI Shared API Contract (Proposed Draft)
 
 > **Status: proposed draft.** This contract is being established from the frontend and backend phase prompts because no prior contract file was supplied. It makes the prompt's explicit requirements concrete; any item labeled "draft" is an agreed proposal for this project and should be reviewed before backend endpoints are implemented.
 
@@ -50,7 +50,7 @@ Fields marked optional may be omitted when unavailable. Password hashes, resume 
 - **Resume:** `{ id, originalName, mimeType, sizeBytes, extracted, extractionStatus, createdAt, updatedAt }`
 - **Settings:** `{ language, theme, interviewPreferences, offline: { autoSync, keepRecordings }, notifications }`
 
-Draft interview setup constraints: `duration` is one of `5`, `10`, `15`, `30` minutes; `questionCount` is one of `5`, `10`, `15`. Interview status transitions are `draft -> in_progress -> paused -> in_progress -> completed`; completion is idempotent.
+Draft interview setup constraints: `duration` is one of `5`, `10`, `15`, `30` minutes; `questionCount` is one of `1`, `5`, `10`, `15`. `preferredQuestionId` may optionally prioritize a question-bank item; communication drills use it to start a one-question practice interview with the selected prompt. Interview status transitions are `draft -> in_progress -> paused -> in_progress -> completed`; completion is idempotent.
 
 ## 3. Endpoint index
 

@@ -1,4 +1,5 @@
 import { getAllRecords, getRecord, putRecord, deleteRecord } from './db';
+import { clearLocalQuestionCache } from './localQuestions';
 import { GUEST_MODE_KEY, GUEST_PROFILE_KEY, USER_KEY } from '../../utils/authStorage';
 
 const PROFILE_KEY = 'profile';
@@ -10,8 +11,6 @@ export const DEFAULT_SETTINGS = {
   interviewPreferences: {
     category: 'general',
     difficulty: 'beginner',
-    duration: 15,
-    questionCount: 5,
     style: 'standard',
     mode: 'text',
   },
@@ -42,13 +41,16 @@ export async function saveLocalProfile(updates) {
 }
 
 function mergeSettings(current, updates) {
+  const interviewPreferences = {
+    ...current.interviewPreferences,
+    ...(updates.interviewPreferences || {}),
+  };
+  delete interviewPreferences.duration;
+  delete interviewPreferences.questionCount;
   return {
     ...current,
     ...updates,
-    interviewPreferences: {
-      ...current.interviewPreferences,
-      ...(updates.interviewPreferences || {}),
-    },
+    interviewPreferences,
     offline: { ...current.offline, ...(updates.offline || {}) },
     notifications: { ...current.notifications, ...(updates.notifications || {}) },
   };
@@ -71,15 +73,10 @@ export async function saveLocalSettings(updates) {
   return settings;
 }
 
-const USER_STORES = ['interviews', 'answers', 'reports', 'notes', 'resumes', 'syncQueue', 'guest'];
+const USER_STORES = ['interviews', 'answers', 'reports', 'notes', 'resumes', 'syncQueue', 'guest', 'interviewerSessions'];
 
 export async function clearQuestionCache() {
-  for (const store of ['questions', 'meta']) {
-    for (const record of await getAllRecords(store)) {
-      const key = record.id ?? record.key;
-      if (key !== undefined) await deleteRecord(store, key);
-    }
-  }
+  await clearLocalQuestionCache();
 }
 
 export async function clearCurrentUserData({ includeQuestionCache = true } = {}) {

@@ -342,9 +342,12 @@
     "changePassword": "पासवर्ड बदलें"
   },
   "home": {
-    "eyebrow": "आपका अभ्यास, आपकी गति",
-    "title": "इंटरव्यू की घबराहट को आत्मविश्वास में बदलें।",
-    "description": "लक्ष्य के साथ अभ्यास करें, उपयोगी प्रतिक्रिया पाएँ और अपनी प्रगति देखें।",
+    "motivationLabel": "Daily motivation",
+    "motivationMotto": "PRACTICE MAKES MAN PERFECT",
+    "affirmationBest": "IAM THE BEST!",
+    "affirmationAnything": "I CAN DO ANYTHING!",
+    "affirmationWinner": "I AM A WINNER!",
+    "affirmationToday": "TODAY IS MY DAY!",
     "primaryAction": "खाता बनाएँ",
     "secondaryAction": "साइन इन",
     "guestAction": "अतिथि के रूप में जारी रखें",

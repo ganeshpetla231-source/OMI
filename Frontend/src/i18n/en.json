@@ -188,9 +188,12 @@
     }
   },
   "home": {
-    "eyebrow": "Your practice, your pace",
-    "title": "Turn interview nerves into confidence.",
-    "description": "Build your skills with focused practice, thoughtful feedback, and a clear view of your progress.",
+    "motivationLabel": "Daily motivation",
+    "motivationMotto": "PRACTICE MAKES MAN PERFECT",
+    "affirmationBest": "IAM THE BEST!",
+    "affirmationAnything": "I CAN DO ANYTHING!",
+    "affirmationWinner": "I AM A WINNER!",
+    "affirmationToday": "TODAY IS MY DAY!",
     "primaryAction": "Create account",
     "secondaryAction": "Sign in",
     "guestAction": "Try as guest",

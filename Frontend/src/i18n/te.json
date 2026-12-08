@@ -342,9 +342,12 @@
     "changePassword": "పాస్‌వర్డ్ మార్చండి"
   },
   "home": {
-    "eyebrow": "మీ సాధన, మీ వేగం",
-    "title": "ఇంటర్వ్యూ ఆందోళనను ఆత్మవిశ్వాసంగా మార్చుకోండి.",
-    "description": "లక్ష్యంతో సాధన చేయండి, ఉపయోగకరమైన అభిప్రాయం పొందండి, మీ పురోగతిని తెలుసుకోండి.",
+    "motivationLabel": "Daily motivation",
+    "motivationMotto": "PRACTICE MAKES MAN PERFECT",
+    "affirmationBest": "IAM THE BEST!",
+    "affirmationAnything": "I CAN DO ANYTHING!",
+    "affirmationWinner": "I AM A WINNER!",
+    "affirmationToday": "TODAY IS MY DAY!",
     "primaryAction": "ఖాతా సృష్టించండి",
     "secondaryAction": "సైన్ ఇన్",
     "guestAction": "అతిథిగా కొనసాగండి",

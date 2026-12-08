@@ -1,5 +1,6 @@
-import { ArrowRight, BarChart3, MessageSquareText, Mic, Sparkles, UsersRound } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { ArrowRight, Award, BarChart3, Mic, Sparkles, Sun, Trophy, UsersRound, Zap } from 'lucide-react';
+import { useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ui/Toast';
@@ -11,8 +12,14 @@ import { useAIInterviewerLauncher } from '../context/AIInterviewerContext';
 export default function HomePage() {
   const { t } = useTranslation();
   const { isAuthenticated, isGuest, user, continueAsGuest } = useAuth();
+  const navigate = useNavigate();
   const toast = useToast();
   const openInterviewer = useAIInterviewerLauncher();
+  useEffect(() => {
+    document.body.classList.add('home-page-active');
+    return () => document.body.classList.remove('home-page-active');
+  }, []);
+
   const features = [
     {
       icon: Mic,
@@ -29,30 +36,48 @@ export default function HomePage() {
     { icon: Sparkles, title: t('home.featureFeedback'), description: t('home.featureFeedbackDescription') },
     { icon: BarChart3, title: t('home.featureProgress'), description: t('home.featureProgressDescription') },
   ];
+  const affirmations = [
+    { icon: Award, text: t('home.affirmationBest') },
+    { icon: Zap, text: t('home.affirmationAnything') },
+    { icon: Trophy, text: t('home.affirmationWinner') },
+    { icon: Sun, text: t('home.affirmationToday') },
+  ];
 
   const enterGuestMode = () => {
     try {
       continueAsGuest();
       toast.success(t('guest.ready'));
+      navigate(ROUTES.DASHBOARD);
     } catch (error) {
       toast.error(error.message);
     }
   };
 
   return (
-    <div className="overflow-hidden">
+    <div className="home-page relative isolate overflow-hidden">
+      <div aria-hidden="true" className="home-page__photo-effect" />
+      <div className="relative z-10">
       <section className="glass-panel relative isolate border-b py-14 sm:py-20">
         <div aria-hidden="true" className="absolute -right-24 -top-24 -z-10 h-80 w-80 rounded-full bg-indigo-200/50 blur-3xl dark:bg-indigo-700/20" />
         <div className="container grid items-center gap-10 lg:grid-cols-[1fr_1.05fr] lg:gap-14">
           <div className="max-w-2xl">
-            <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-white/80 px-3 py-1.5 text-sm font-semibold text-primary shadow-sm dark:border-indigo-800 dark:bg-slate-900/80 dark:text-indigo-200">
-              <Sparkles aria-hidden="true" className="h-4 w-4" />
-              {t('home.eyebrow')}
-            </p>
-            <h1 className="text-4xl font-bold leading-tight tracking-tight text-slate-950 dark:text-white sm:text-5xl lg:text-6xl">
-              {t('home.title')}
-            </h1>
-            <p className="mt-5 max-w-xl text-lg leading-8 text-muted dark:text-muted-dark">{t('home.description')}</p>
+            <section aria-label={t('home.motivationLabel')} className="max-w-xl rounded-2xl border border-indigo-200/70 bg-gradient-to-br from-white/90 via-white/75 to-indigo-50/80 p-4 shadow-lg shadow-indigo-950/10 backdrop-blur-lg dark:border-indigo-400/20 dark:from-slate-950/85 dark:via-slate-900/80 dark:to-indigo-950/80 sm:p-5">
+              <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-primary dark:text-indigo-300">
+                <Sparkles aria-hidden="true" className="h-4 w-4" />
+                {t('home.motivationLabel')}
+              </p>
+              <h1 className="mt-2 font-serif text-3xl font-black uppercase leading-tight tracking-wide text-indigo-800 dark:text-indigo-200 sm:text-4xl lg:text-5xl">
+                {t('home.motivationMotto')}
+              </h1>
+              <ul className="mt-4 grid grid-cols-2 gap-2">
+                {affirmations.map(({ icon: Icon, text }) => (
+                  <li key={text} className="flex min-h-11 items-center gap-2 rounded-xl border border-indigo-100 bg-white/75 px-3 py-2 text-xs font-bold tracking-wide text-slate-800 shadow-sm dark:border-indigo-800/60 dark:bg-slate-950/45 dark:text-slate-100 sm:text-sm">
+                    <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-primary dark:text-indigo-300" />
+                    <span>{text}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               {isAuthenticated ? (
                 <p className="text-sm font-medium text-primary">{t('home.welcome')}, {user.name}.</p>
@@ -64,21 +89,23 @@ export default function HomePage() {
                   <Link to={ROUTES.LOGIN} className="inline-flex min-h-touch items-center rounded-lg border border-slate-300 bg-white/70 px-5 text-sm font-semibold text-slate-800 transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-slate-600 dark:bg-slate-900/60 dark:text-slate-100 dark:hover:bg-slate-900">
                     {t('home.secondaryAction')}
                   </Link>
-                  {!isGuest && <Button variant="ghost" onClick={enterGuestMode}>{t('home.guestAction')}</Button>}
+                  {isGuest
+                    ? <Link to={ROUTES.DASHBOARD} className="inline-flex min-h-touch items-center rounded-lg px-4 text-sm font-semibold text-primary hover:bg-primary/10">{t('layout.dashboard')}</Link>
+                    : <Button variant="ghost" onClick={enterGuestMode}>{t('home.guestAction')}</Button>}
                 </>
               )}
             </div>
           </div>
 
-          <div aria-hidden="true" className="mx-auto flex aspect-[1.2] w-full max-w-2xl items-center justify-center rounded-3xl border border-white/30 bg-white/20 shadow-2xl shadow-indigo-950/10 ring-1 ring-white/10 backdrop-blur-md dark:border-white/10 dark:bg-slate-900/25">
-            <div className="relative flex aspect-square w-2/3 items-center justify-center rounded-full border border-indigo-200/60 bg-white/45 shadow-xl backdrop-blur-md dark:border-indigo-800/60 dark:bg-slate-950/45">
-              <div className="absolute inset-4 rounded-full border border-dashed border-indigo-200 dark:border-indigo-800" />
-              <MessageSquareText className="h-20 w-20 text-primary sm:h-28 sm:w-28" strokeWidth={1.5} />
-              <span className="absolute -right-3 top-1/4 rounded-full bg-white/65 p-3 text-primary shadow-md backdrop-blur-md dark:bg-slate-900/65">
-                <Sparkles className="h-5 w-5" />
-              </span>
-              </div>
-            </div>
+          <div aria-hidden="true" className="omi-home-hero-animation relative mx-auto aspect-[1.2] w-full max-w-2xl rounded-3xl border border-white/15 shadow-2xl shadow-indigo-950/25">
+            <div className="omi-home-hero-animation__haze omi-home-hero-animation__haze--amber" />
+            <div className="omi-home-hero-animation__haze omi-home-hero-animation__haze--violet" />
+            <div className="omi-home-hero-animation__frame omi-home-hero-animation__frame--back" />
+            <div className="omi-home-hero-animation__frame omi-home-hero-animation__frame--front" />
+            <div className="omi-home-hero-animation__orbit omi-home-hero-animation__orbit--outer" />
+            <div className="omi-home-hero-animation__orbit omi-home-hero-animation__orbit--inner" />
+            <div className="omi-home-hero-animation__orb" />
+          </div>
         </div>
       </section>
       <section id="features" className="glass-panel scroll-mt-8 border-t py-16 sm:py-20">
@@ -98,6 +125,7 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+      </div>
     </div>
   );
 }

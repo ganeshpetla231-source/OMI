@@ -47,11 +47,11 @@ function PageFallback() {
   );
 }
 
-function HomeRoute() {
-  const { isAuthenticated, isGuest } = useAuth();
+export function HomeRoute() {
+  const { isAuthenticated } = useAuth();
   const [introComplete, setIntroComplete] = useState(false);
   if (!introComplete) return <IntroScreen onComplete={() => setIntroComplete(true)} />;
-  return isAuthenticated || isGuest
+  return isAuthenticated
     ? <AppLayout><DashboardPage /></AppLayout>
     : (
       <AIInterviewerProvider>

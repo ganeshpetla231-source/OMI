@@ -14,6 +14,21 @@ foreach ($line in Get-Content -LiteralPath $envFile) {
 }
 
 function Get-Setting([string]$Name) {
+  $defaults = @{
+    'PIPER_TELUGU_VOICE_URL' = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/te/te_IN/maya/medium/te_IN-maya-medium.onnx?download=true'
+    'PIPER_TELUGU_VOICE_SHA256' = '002f00fa441e8c2d8b60d3489d33773696aff084afa6d2ceec450c6e3ab0b719'
+    'PIPER_TELUGU_VOICE_CONFIG_URL' = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/te/te_IN/maya/medium/te_IN-maya-medium.onnx.json?download=true'
+    'PIPER_TELUGU_VOICE_MODEL' = 'runtime/voices/te_IN-maya-medium.onnx'
+    'PIPER_TELUGU_VOICE_CONFIG' = 'runtime/voices/te_IN-maya-medium.onnx.json'
+    'PIPER_HINDI_VOICE_URL' = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx?download=true'
+    'PIPER_HINDI_VOICE_SHA256' = 'e82106e40596a508ee0fabea75cdcd0386cb2a7df87a26e81aef9b08d79eb592'
+    'PIPER_HINDI_VOICE_CONFIG_URL' = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx.json?download=true'
+    'PIPER_HINDI_VOICE_MODEL' = 'runtime/voices/hi_IN-rohan-medium.onnx'
+    'PIPER_HINDI_VOICE_CONFIG' = 'runtime/voices/hi_IN-rohan-medium.onnx.json'
+  }
+  if ((-not $settings.ContainsKey($Name) -or [string]::IsNullOrWhiteSpace($settings[$Name])) -and $defaults.ContainsKey($Name)) {
+    return $defaults[$Name]
+  }
   if (-not $settings.ContainsKey($Name) -or [string]::IsNullOrWhiteSpace($settings[$Name])) {
     throw "Required setting $Name is missing from .env."
   }
@@ -113,6 +128,54 @@ if ($LASTEXITCODE -ne 0) {
   throw 'Piper voice config is not valid JSON.'
 }
 
+foreach ($voice in @(
+  @{
+    Language = 'Telugu'
+    UrlSetting = 'PIPER_TELUGU_VOICE_URL'
+    HashSetting = 'PIPER_TELUGU_VOICE_SHA256'
+    ModelSetting = 'PIPER_TELUGU_VOICE_MODEL'
+    ConfigUrlSetting = 'PIPER_TELUGU_VOICE_CONFIG_URL'
+    ConfigSetting = 'PIPER_TELUGU_VOICE_CONFIG'
+  },
+  @{
+    Language = 'Hindi'
+    UrlSetting = 'PIPER_HINDI_VOICE_URL'
+    HashSetting = 'PIPER_HINDI_VOICE_SHA256'
+    ModelSetting = 'PIPER_HINDI_VOICE_MODEL'
+    ConfigUrlSetting = 'PIPER_HINDI_VOICE_CONFIG_URL'
+    ConfigSetting = 'PIPER_HINDI_VOICE_CONFIG'
+  }
+)) {
+  $voiceModel = Join-Path $projectRoot (Get-Setting $voice.ModelSetting)
+  Download-VerifiedFile (Get-Setting $voice.UrlSetting) $voiceModel (Get-Setting $voice.HashSetting) 63221984
+  $voiceConfig = Join-Path $projectRoot (Get-Setting $voice.ConfigSetting)
+  if (-not (Test-Path -LiteralPath $voiceConfig)) {
+    & curl.exe --fail --location --retry 3 --output $voiceConfig (Get-Setting $voice.ConfigUrlSetting)
+    if ($LASTEXITCODE -ne 0) {
+      throw "$($voice.Language) Piper voice config download failed ($LASTEXITCODE)."
+    }
+    if ((Get-Item -LiteralPath $voiceConfig).Length -lt 1000) {
+      throw "Downloaded $($voice.Language) Piper voice config is unexpectedly small."
+    }
+  }
+  & node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" $voiceConfig
+  if ($LASTEXITCODE -ne 0) {
+    throw "$($voice.Language) Piper voice config is not valid JSON."
+  }
+}
+
+$fontDir = Join-Path $projectRoot '..\Frontend\public\assets\fonts'
+New-Item -ItemType Directory -Force -Path $fontDir | Out-Null
+foreach ($fontFile in @('NotoSansTelugu.ttf', 'NotoSansDevanagari.ttf', 'OFL-NotoSansTelugu.txt', 'OFL-NotoSansDevanagari.txt')) {
+  $fontPath = Join-Path $fontDir $fontFile
+  if (-not (Test-Path -LiteralPath $fontPath)) {
+    throw "Bundled Indic font or license is missing: $fontPath"
+  }
+}
+$standaloneFontDir = Join-Path $projectRoot 'client\public\assets\fonts'
+New-Item -ItemType Directory -Force -Path $standaloneFontDir | Out-Null
+Copy-Item -Path (Join-Path $fontDir '*') -Destination $standaloneFontDir -Force
+
 $telRaw = Join-Path $cache 'tel.traineddata'
 $telGzip = Join-Path $tessdataDir 'tel.traineddata.gz'
 if (-not (Test-Path -LiteralPath $telGzip)) {
@@ -191,4 +254,4 @@ foreach ($modelName in @((Get-Setting 'OLLAMA_CHAT_MODEL'), (Get-Setting 'OLLAMA
   }
 }
 
-Write-Host 'Whisper.cpp, Piper, OCR data, and configured Ollama models are ready.'
+Write-Host 'Whisper.cpp, English/Telugu/Hindi Piper voices, Indic fonts, OCR data, and configured Ollama models are ready.'

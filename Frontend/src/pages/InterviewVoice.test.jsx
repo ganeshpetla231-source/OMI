@@ -159,6 +159,7 @@ describe('voice interview flow', () => {
     expect(synthesizeLocalSpeech).toHaveBeenCalledWith(
       interview.questions[0].text,
       expect.objectContaining({ aborted: false }),
+      'en',
     );
     expect(startButton).toBeDisabled();
 

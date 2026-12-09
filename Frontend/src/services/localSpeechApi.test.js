@@ -6,6 +6,7 @@ const { convertRecordedAudioToWav } = vi.hoisted(() => ({
 vi.mock('../utils/recordedAudio', () => ({ convertRecordedAudioToWav }));
 
 import { transcribeRecordedAudio } from './localSpeechApi';
+import { synthesizeLocalSpeech } from './localSpeechApi';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -13,6 +14,18 @@ afterEach(() => {
 });
 
 describe('local speech API', () => {
+  it('sends the selected language to the local voice service', async () => {
+    let requestBody;
+    vi.stubGlobal('fetch', vi.fn(async (_url, options) => {
+      requestBody = JSON.parse(options.body);
+      return { ok: true, blob: async () => new Blob(['wav']) };
+    }));
+
+    await expect(synthesizeLocalSpeech('నమస్కారం', new AbortController().signal, 'te'))
+      .resolves.toBeInstanceOf(Blob);
+    expect(requestBody).toEqual({ text: 'నమస్కారం', language: 'te' });
+  });
+
   it('sends microphone PCM WAV directly without decoding the browser recording again', async () => {
     let requestForm;
     vi.stubGlobal('fetch', vi.fn(async (_url, options) => {

@@ -133,7 +133,7 @@ function ChoiceCard({ selected, disabled, icon: Icon, title, description, onClic
 }
 
 export default function InterviewSetupPage() {
-  const { t, language } = useTranslation();
+  const { t, language, setLanguage } = useTranslation();
   const { user, guestProfile, isAuthenticated, isGuest } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -167,7 +167,7 @@ export default function InterviewSetupPage() {
     && speechCapabilities.microphone
     && localSpeechService?.transcription
     && localSpeechService?.synthesis;
-  const canUseVoice = hasVoiceApis && form.language === 'en';
+  const canUseVoice = hasVoiceApis && localSpeechService?.voices?.[form.language];
   const canUseResume = Boolean(isAuthenticated && !isGuest);
   const voiceUnavailableMessage = !speechCapabilities.recognition
       ? t('interviewSetup.recognitionUnsupported')
@@ -175,11 +175,15 @@ export default function InterviewSetupPage() {
         ? t('interviewSetup.synthesisUnsupported')
         : !speechCapabilities.microphone
           ? t('interviewSetup.microphoneUnsupported')
-          : form.language !== 'en'
-            ? t('interviewSetup.voiceEnglishOnly')
+          : !localSpeechService?.voices?.[form.language]
+            ? t('interviewSetup.voiceLanguageUnavailable')
             : !localSpeechService?.transcription || !localSpeechService?.synthesis
               ? t('interviewSetup.speechServiceUnavailable')
               : t('interviewSetup.voiceUnsupported');
+
+  useEffect(() => {
+    setForm((current) => current.language === language ? current : { ...current, language });
+  }, [language]);
 
   useEffect(() => {
     let active = true;
@@ -503,7 +507,13 @@ export default function InterviewSetupPage() {
                         name="language"
                         value={language}
                         checked={form.language === language}
-                        onChange={() => updateForm({ language })}
+                        onChange={() => {
+                          updateForm({ language });
+                          setLanguage(language);
+                          if (isAuthenticated) {
+                            settingsApi.update({ language }).catch(setSubmitError);
+                          }
+                        }}
                       />
                       {t(`questionBank.languages.${language}`)}
                     </label>

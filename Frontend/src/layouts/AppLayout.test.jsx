@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { ToastProvider } from '../components/ui/Toast';
 
 const { authState } = vi.hoisted(() => ({
   authState: {
@@ -54,9 +55,11 @@ import { AppLayout } from './AppLayout';
 
 function renderLayout() {
   return render(
-    <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
-      <AppLayout><div>Current page</div></AppLayout>
-    </MemoryRouter>,
+    <ToastProvider>
+      <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+        <AppLayout><div>Current page</div></AppLayout>
+      </MemoryRouter>
+    </ToastProvider>,
   );
 }
 

@@ -22,6 +22,122 @@ function sendEvent(response, event, data) {
   response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
+const OUTPUT_LANGUAGES = { en: 'English', te: 'Telugu', hi: 'Hindi' };
+
+function requestedLanguage(value) {
+  const language = typeof value === 'string' ? value.trim().toLowerCase() : 'en';
+  const aliases = { english: 'en', telugu: 'te', hindi: 'hi' };
+  const code = aliases[language] || language;
+  if (!Object.hasOwn(OUTPUT_LANGUAGES, code)) {
+    throw new AppError(400, 'UNSUPPORTED_LANGUAGE', 'Choose English, Telugu, or Hindi.');
+  }
+  return code;
+}
+
+async function translateRetrievalQuery(ollama, question, language, ownerId) {
+  if (language === 'en') return question;
+  const translated = await ollama.chat([
+    {
+      role: 'system',
+      content: `Translate the user's question from ${OUTPUT_LANGUAGES[language]} into concise English for searching an English PDF. The question may use Latin transliteration; interpret it as ${OUTPUT_LANGUAGES[language]}. Return only the English translation, preserving technical terms and names.`
+    },
+    { role: 'user', content: question }
+  ], {
+    options: { temperature: 0, num_predict: 160 },
+    think: false,
+    ownerId
+  });
+  if (typeof translated !== 'string' || !translated.trim()) {
+    throw new AppError(502, 'QUERY_TRANSLATION_FAILED', 'The local model could not translate the PDF search question.');
+  }
+  return translated.trim();
+}
+
+async function translateInterviewContent(ollama, interview, language) {
+  const outputLanguage = OUTPUT_LANGUAGES[language];
+  const feedbackShape = {
+    type: 'object',
+    properties: {
+      good: { type: 'array', items: { type: 'string' } },
+      missing: { type: 'array', items: { type: 'string' } },
+      better_answer: { type: 'string' },
+      next_question: { type: 'string' },
+      covered_topics: { type: 'array', items: { type: 'string' } }
+    },
+    required: ['good', 'missing', 'better_answer', 'next_question', 'covered_topics'],
+    additionalProperties: false
+  };
+  const questionArray = {
+    type: 'array',
+    items: { type: 'string' }
+  };
+  const turnShape = {
+    type: 'object',
+    properties: { question: { type: 'string' }, feedback: feedbackShape },
+    required: ['question', 'feedback'],
+    additionalProperties: false
+  };
+  const payload = {
+    currentQuestion: interview.currentQuestion,
+    pendingQuestion: interview.pendingTurn?.question || '',
+    pendingSkipQuestion: interview.pendingSkip?.question || '',
+    skippedQuestions: (interview.skippedQuestions || []).map((item) => item.question),
+    turns: interview.turns.map((turn) => ({
+      question: turn.question,
+      feedback: {
+        good: turn.feedback.good,
+        missing: turn.feedback.missing,
+        better_answer: turn.feedback.better_answer,
+        next_question: turn.feedback.next_question || '',
+        covered_topics: turn.feedback.covered_topics || []
+      }
+    }))
+  };
+  const format = {
+    type: 'object',
+    properties: {
+      currentQuestion: { type: 'string' },
+      pendingQuestion: { type: 'string' },
+      pendingSkipQuestion: { type: 'string' },
+      skippedQuestions: questionArray,
+      turns: { type: 'array', items: turnShape }
+    },
+    required: ['currentQuestion', 'pendingQuestion', 'pendingSkipQuestion', 'skippedQuestions', 'turns'],
+    additionalProperties: false
+  };
+  let translated;
+  try {
+    translated = JSON.parse(await ollama.chat([
+      {
+        role: 'system',
+        content: `Translate every natural-language value to ${outputLanguage}, using its native script. Preserve JSON structure, scores, and booleans. Keep common technical terms in English. Do not translate names or code. Return only the required JSON object.`
+      },
+      { role: 'user', content: JSON.stringify(payload) }
+    ], { format, options: { temperature: 0, num_predict: 2048 }, think: false }));
+  } catch (error) {
+    throw new AppError(502, 'INTERVIEW_TRANSLATION_FAILED', `The local model could not switch this interview to ${outputLanguage}: ${error.message}`);
+  }
+  if (!translated || !Array.isArray(translated.turns) || translated.turns.length !== interview.turns.length
+    || !Array.isArray(translated.skippedQuestions)
+    || translated.skippedQuestions.length !== (interview.skippedQuestions || []).length) {
+    throw new AppError(502, 'INTERVIEW_TRANSLATION_FAILED', 'The local model returned incomplete translated interview content.');
+  }
+  interview.currentQuestion = translated.currentQuestion;
+  if (interview.pendingTurn) interview.pendingTurn.question = translated.pendingQuestion;
+  if (interview.pendingSkip) interview.pendingSkip.question = translated.pendingSkipQuestion;
+  interview.skippedQuestions = (interview.skippedQuestions || []).map((item, index) => ({
+    ...item,
+    question: translated.skippedQuestions[index]
+  }));
+  interview.turns = interview.turns.map((turn, index) => ({
+    ...turn,
+    question: translated.turns[index].question,
+    feedback: { ...turn.feedback, ...translated.turns[index].feedback }
+  }));
+  interview.language = language;
+  return interview;
+}
+
 function summarizeDocument(document) {
   return {
     id: document.id,
@@ -234,7 +350,8 @@ export function createApp({
     if (!text || text.length > 2000) {
       throw new AppError(400, 'INVALID_SPEECH_TEXT', 'Provide text between 1 and 2,000 characters for local speech.');
     }
-    const audio = await speech.synthesize(text);
+    const language = typeof request.body?.language === 'string' ? request.body.language : 'en';
+    const audio = await speech.synthesize(text, { language });
     response.setHeader('content-type', 'audio/wav');
     response.setHeader('content-length', audio.length);
     response.send(audio);
@@ -409,8 +526,10 @@ export function createApp({
     try {
       const question = typeof request.body?.question === 'string' ? request.body.question.trim() : '';
       const documentId = typeof request.body?.documentId === 'string' ? request.body.documentId : '';
+      const language = requestedLanguage(request.body?.language);
       const timings = {
         documentLoadMs: 0,
+        queryTranslationMs: 0,
         queryEmbeddingMs: 0,
         retrievalMs: 0,
         modelAvailabilityMs: 0,
@@ -427,7 +546,10 @@ export function createApp({
         timings.documentLoadMs = Math.round(performance.now() - stageStarted);
         if (!document) throw new AppError(404, 'DOCUMENT_NOT_FOUND', 'That PDF is no longer in the local library.');
         stageStarted = performance.now();
-        const [queryEmbedding] = await ollama.embed([question], { ownerId: request.ownerId });
+        const retrievalQuestion = await translateRetrievalQuery(ollama, question, language, request.ownerId);
+        timings.queryTranslationMs = Math.round(performance.now() - stageStarted);
+        stageStarted = performance.now();
+        const [queryEmbedding] = await ollama.embed([retrievalQuestion], { ownerId: request.ownerId });
         timings.queryEmbeddingMs = Math.round(performance.now() - stageStarted);
         stageStarted = performance.now();
         chunks = retrieveTopChunks([document], queryEmbedding, 3);
@@ -445,18 +567,18 @@ export function createApp({
         ? [
             {
               role: 'system',
-              content: 'Use only the supplied PDF excerpts. Return a JSON object with one string field named "answer". The answer must directly answer the question in simple English in 120 words or fewer. Do not include analysis, reasoning, planning, or mention reviewing the excerpts. If the excerpts do not contain the answer, say the PDF does not contain enough information. Do not add general knowledge, infer unsupported facts, repeat unrelated excerpts, or invent citations.'
+              content: `Use only the supplied PDF excerpts. Return a JSON object with one string field named "answer". Answer in ${OUTPUT_LANGUAGES[language]}, using its native script, in 120 words or fewer. Common technical terms may remain in English. Do not include analysis, reasoning, planning, or mention reviewing the excerpts. If the excerpts do not contain the answer, say the PDF does not contain enough information in the selected language. Do not add general knowledge, infer unsupported facts, repeat unrelated excerpts, or invent citations.`
             },
-            { role: 'user', content: `Question: ${question}\n\nPDF excerpts:\n${context}` }
+            { role: 'user', content: `Question (${OUTPUT_LANGUAGES[language]}): ${question}\n\nPDF excerpts:\n${context}` }
           ]
         : [
             {
               role: 'system',
               content: document
-                ? 'The selected PDF does not contain enough relevant information to answer the question. Say so plainly. Do not guess or add general knowledge.'
-                : 'Answer from general knowledge only. Use headings: Short answer, Steps, Example, General knowledge (may be wrong). Clearly say the answer may be wrong because it is not grounded in a provided PDF.'
+                ? `The selected PDF does not contain enough relevant information to answer the question. Say so plainly in ${OUTPUT_LANGUAGES[language]}, using its native script. Do not guess or add general knowledge.`
+                : `Answer from general knowledge only in ${OUTPUT_LANGUAGES[language]}, using its native script. Use translated equivalents for these headings: Short answer, Steps, Example, General knowledge (may be wrong). Clearly say the answer may be wrong because it is not grounded in a provided PDF.`
             },
-            { role: 'user', content: question }
+            { role: 'user', content: `Reply in ${OUTPUT_LANGUAGES[language]}. ${question}` }
           ];
 
       let stageStarted = performance.now();
@@ -471,7 +593,11 @@ export function createApp({
       });
       response.flushHeaders();
       if (document && !hasPdfSupport) {
-        sendEvent(response, 'notice', { text: 'This PDF does not contain enough relevant information to answer the question.' });
+        sendEvent(response, 'notice', { text: language === 'te'
+          ? 'ఈ PDFలో ప్రశ్నకు సరిపడ సమాచారం లేదు.'
+          : language === 'hi'
+            ? 'इस PDF में प्रश्न का उत्तर देने के लिए पर्याप्त जानकारी नहीं है।'
+            : 'This PDF does not contain enough relevant information to answer the question.' });
       }
       stageStarted = performance.now();
       const modelTimings = await ollama.streamChat(
@@ -514,10 +640,11 @@ export function createApp({
   app.get('/api/interviews', async (_request, response) => {
     const interviews = (await interviewStorage.list(_request.ownerId))
       .filter((interview) => interview.ownerId === _request.ownerId);
-    response.json(interviews.map(({ id, topic, difficulty, turns, pendingTurn, pendingSkip, skippedQuestions, status, createdAt }) => ({
+    response.json(interviews.map(({ id, topic, difficulty, language = 'en', turns, pendingTurn, pendingSkip, skippedQuestions, status, createdAt }) => ({
       id,
       topic,
       difficulty,
+      language,
       completedQuestions: turns.length,
       skippedQuestions: (skippedQuestions || []).length,
       pendingAction: pendingTurn ? 'answer' : pendingSkip ? 'skip' : null,
@@ -529,6 +656,7 @@ export function createApp({
   app.post('/api/interviews', async (request, response) => {
     const topic = typeof request.body?.topic === 'string' ? request.body.topic.trim() : '';
     const difficulty = request.body?.difficulty;
+    const language = requestedLanguage(request.body?.language);
     const documentId = typeof request.body?.documentId === 'string' ? request.body.documentId : '';
     if (!topic || topic.length > 160) {
       throw new AppError(400, 'INVALID_TOPIC', 'Enter a topic up to 160 characters.');
@@ -554,12 +682,13 @@ export function createApp({
       sourcePages = [...new Set(relevant.flatMap((chunk) => chunk.pages))].sort((a, b) => a - b);
     }
 
-    const question = await generateQuestion(ollama, { topic, difficulty, sourceText });
+    const question = await generateQuestion(ollama, { topic, difficulty, language, sourceText });
     const interview = {
       id: randomUUID(),
       ownerId: request.ownerId,
       topic,
       difficulty,
+      language,
       questionIndex: 1,
       round: 1,
       coverageComplete: false,
@@ -577,6 +706,7 @@ export function createApp({
       id: interview.id,
       topic: interview.topic,
       difficulty: interview.difficulty,
+      language: interview.language || 'en',
       questionIndex: interview.questionIndex,
       round: interview.round,
       currentQuestion: interview.currentQuestion,
@@ -662,6 +792,7 @@ export function createApp({
     const feedback = await evaluateInterviewAnswer(ollama, {
       topic: interview.topic,
       difficulty: interview.difficulty,
+      language: interview.language || 'en',
       question: pendingTurn.question,
       answer: pendingTurn.answer,
       sourceText: interview.sourceText,
@@ -770,6 +901,7 @@ export function createApp({
     const nextQuestion = await generateQuestion(ollama, {
       topic: interview.topic,
       difficulty: interview.difficulty,
+      language: interview.language || 'en',
       sourceText: interview.sourceText,
       askedQuestions,
       coveredTopics,
@@ -817,6 +949,33 @@ export function createApp({
     response.json(buildReport(interview));
   });
 
+  app.patch('/api/interviews/:id/language', async (request, response) => {
+    const interview = await interviewStorage.find(request.params.id, request.ownerId);
+    if (!interview || interview.ownerId !== request.ownerId) throw new AppError(404, 'INTERVIEW_NOT_FOUND', 'Interview not found.');
+    const language = requestedLanguage(request.body?.language);
+    if ((interview.language || 'en') !== language) {
+      await translateInterviewContent(ollama, interview, language);
+      await interviewStorage.save(interview);
+    }
+    response.json({
+      id: interview.id,
+      topic: interview.topic,
+      difficulty: interview.difficulty,
+      language: interview.language || 'en',
+      questionIndex: interview.questionIndex,
+      round: interview.round || 1,
+      coverageComplete: Boolean(interview.coverageComplete),
+      coveredTopics: interview.coveredTopics || [],
+      currentQuestion: interview.currentQuestion,
+      status: interview.status,
+      sourcePages: interview.sourcePages || [],
+      pendingTurn: interview.pendingTurn || null,
+      pendingSkip: interview.pendingSkip || null,
+      skippedQuestions: interview.skippedQuestions || [],
+      turns: interview.turns
+    });
+  });
+
   app.get('/api/interviews/:id', async (request, response) => {
     const interview = await interviewStorage.find(request.params.id, request.ownerId);
     if (!interview || interview.ownerId !== request.ownerId) throw new AppError(404, 'INTERVIEW_NOT_FOUND', 'Interview not found.');
@@ -824,6 +983,7 @@ export function createApp({
       id: interview.id,
       topic: interview.topic,
       difficulty: interview.difficulty,
+      language: interview.language || 'en',
       questionIndex: interview.questionIndex,
       round: interview.round || 1,
       coverageComplete: Boolean(interview.coverageComplete),

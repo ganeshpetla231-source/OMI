@@ -1,3 +1,15 @@
+@font-face {
+  font-family: 'Noto Sans Telugu';
+  src: url('/assets/fonts/NotoSansTelugu.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Noto Sans Devanagari';
+  src: url('/assets/fonts/NotoSansDevanagari.ttf') format('truetype');
+  font-display: swap;
+}
+
 :root {
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: #172625;
@@ -12,6 +24,14 @@
   --green: #157b68;
   --green-dark: #0e5e50;
   --mint: #e6f4ef;
+}
+
+html:lang(te) {
+  font-family: 'Noto Sans Telugu', Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+html:lang(hi) {
+  font-family: 'Noto Sans Devanagari', Inter, ui-sans-serif, system-ui, sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -38,6 +58,16 @@ button { cursor: pointer; }
   align-items: center;
   border-bottom: 1px solid rgba(226, 233, 230, .85);
   background: rgba(255, 255, 255, .76);
+}
+
+.language-choice select {
+  min-height: 38px;
+  padding: 0 32px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: #fff;
+  font-size: 13px;
 }
 
 .brand {

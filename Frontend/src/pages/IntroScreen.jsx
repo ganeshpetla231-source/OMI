@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '../context/LanguageContext';
+import { LanguageSelector } from '../components/layout/LanguageSelector';
 
 export function IntroScreen({ onComplete }) {
   const { t } = useTranslation();
@@ -13,6 +14,9 @@ export function IntroScreen({ onComplete }) {
 
   return (
     <main className="fixed inset-0 z-50 flex min-h-screen items-center justify-center bg-black text-white">
+      <div className="absolute right-4 top-4 z-10 rounded-lg bg-white p-1 text-slate-900">
+        <LanguageSelector />
+      </div>
       <video
         ref={videoRef}
         src="/omi-intro.mp4"

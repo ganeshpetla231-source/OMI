@@ -75,6 +75,7 @@ async function upsertReport(userId, interviewId) {
     {
       $set: {
         title: `${interview.category} Interview - ${interview.jobRole}`,
+        language: interview.language || "en",
         scores: {
           total: interview.totalScore || 0,
           content: interview.contentScore || 0,

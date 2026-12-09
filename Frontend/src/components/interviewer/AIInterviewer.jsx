@@ -95,7 +95,7 @@ function greetingLines(language, name) {
 }
 
 export function AIInterviewer() {
-  const { t } = useTranslation();
+  const { t, language: applicationLanguage } = useTranslation();
   const location = useLocation();
   const { open, launchOptions, openInterviewer, closeInterviewer } = useAIInterviewerPanel();
   const interviewer = useInterviewer();
@@ -131,7 +131,12 @@ export function AIInterviewer() {
   const browserSpeechResolveRef = useRef(null);
   const greetingStartedRef = useRef(false);
   const explanationTimerRef = useRef(null);
-  const voiceOutput = useSpeechSynthesis({ language: 'en', rate: 1 });
+  const voiceOutput = useSpeechSynthesis({
+    language: { English: 'en', Telugu: 'te', Hindi: 'hi' }[interviewer.language]
+      || { en: 'en', te: 'te', hi: 'hi' }[applicationLanguage]
+      || 'en',
+    rate: 1,
+  });
   const voiceOutputRef = useRef(voiceOutput);
   voiceOutputRef.current = voiceOutput;
 
@@ -187,11 +192,7 @@ export function AIInterviewer() {
   const speakText = useCallback(async (text, language = interviewer.language) => {
     setSpeechError('');
     const browserVoice = localVoiceFor(localVoices, language);
-    const preferIndianEnglish = language === 'English' && browserVoice?.lang?.toLowerCase() === 'en-in';
-    if (browserVoice && (language !== 'English' || preferIndianEnglish)) {
-      return playBrowserVoice(text, browserVoice, language);
-    }
-    if (language === 'English' && voiceOutput.voiceAvailable) {
+    if (voiceOutput.voiceAvailable) {
       const played = await voiceOutput.speak(text);
       if (played) return true;
       if (browserVoice) return playBrowserVoice(text, browserVoice, language);
@@ -202,6 +203,13 @@ export function AIInterviewer() {
     setSpeechError(t('aiInterviewer.localVoiceUnavailable'));
     return false;
   }, [interviewer.language, localVoices, playBrowserVoice, t, voiceOutput]);
+
+  useEffect(() => {
+    const selectedLanguage = { en: 'English', te: 'Telugu', hi: 'Hindi' }[applicationLanguage];
+    if (selectedLanguage && interviewer.language !== selectedLanguage) {
+      interviewer.setLanguage(selectedLanguage);
+    }
+  }, [applicationLanguage, interviewer.language, interviewer.setLanguage]);
 
   const queueSpeech = useCallback((sentence, { language = interviewer.language, gesture: requestedGesture } = {}) => {
     const text = String(sentence || '').trim();

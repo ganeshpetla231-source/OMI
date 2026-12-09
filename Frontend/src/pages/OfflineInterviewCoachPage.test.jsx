@@ -1,8 +1,15 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '../context/LanguageContext';
 import OfflineInterviewCoachPage from './OfflineInterviewCoachPage';
+
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({ isAuthenticated: false }),
+}));
+vi.mock('../components/ui/Toast', () => ({
+  useToast: () => ({ error: vi.fn() }),
+}));
 
 describe('OfflineInterviewCoachPage', () => {
   it('embeds the local PDF coach and links back to regular interview setup', () => {

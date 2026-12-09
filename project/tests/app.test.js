@@ -368,17 +368,19 @@ test('local speech routes transcribe WAV uploads and return Piper WAV audio', as
   let transcribeCalls = 0;
   let transcriptionOptions;
   let synthesizedText = '';
+  let synthesisOptions;
   const app = createApp({
     speech: {
-      capabilities: async () => ({ transcription: true, synthesis: true }),
+      capabilities: async () => ({ transcription: true, synthesis: true, voices: { en: true, te: true, hi: false } }),
       transcribe: async (filePath, options) => {
         transcribeCalls += 1;
         transcriptionOptions = options;
         assert.equal((await fs.readFile(filePath)).toString('ascii', 0, 4), 'RIFF');
         return 'Local transcript';
       },
-      synthesize: async (text) => {
+      synthesize: async (text, options) => {
         synthesizedText = text;
+        synthesisOptions = options;
         return wav;
       }
     },
@@ -395,6 +397,7 @@ test('local speech routes transcribe WAV uploads and return Piper WAV audio', as
       assert.deepEqual(await healthResponse.json(), {
         transcription: true,
         synthesis: true,
+        voices: { en: true, te: true, hi: false },
         maxSegmentMb: 100,
       });
       const form = new FormData();
@@ -433,12 +436,13 @@ test('local speech routes transcribe WAV uploads and return Piper WAV audio', as
       const speechResponse = await fetch(`${baseUrl}/api/speech/synthesize`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text: 'Speak this locally.' })
+        body: JSON.stringify({ text: 'స్థానికంగా మాట్లాడండి.', language: 'te' })
       });
       assert.equal(speechResponse.status, 200);
       assert.equal(speechResponse.headers.get('content-type'), 'audio/wav');
       assert.deepEqual(Buffer.from(await speechResponse.arrayBuffer()), wav);
-      assert.equal(synthesizedText, 'Speak this locally.');
+      assert.equal(synthesizedText, 'స్థానికంగా మాట్లాడండి.');
+      assert.deepEqual(synthesisOptions, { language: 'te' });
     });
   } finally {
     await fs.rm(root, { recursive: true, force: true });

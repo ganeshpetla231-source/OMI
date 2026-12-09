@@ -2,6 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: 'Noto Sans Telugu';
+  src: url('/assets/fonts/NotoSansTelugu.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Noto Sans Devanagari';
+  src: url('/assets/fonts/NotoSansDevanagari.ttf') format('truetype');
+  font-display: swap;
+}
+
 :root {
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
   font-synthesis: none;
@@ -10,6 +22,14 @@
   -moz-osx-font-smoothing: grayscale;
   font-optical-sizing: auto;
   scroll-behavior: smooth;
+}
+
+html:lang(te) {
+  font-family: 'Noto Sans Telugu', Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+html:lang(hi) {
+  font-family: 'Noto Sans Devanagari', Inter, ui-sans-serif, system-ui, sans-serif;
 }
 
 html,

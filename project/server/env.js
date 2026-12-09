@@ -56,5 +56,19 @@ export const config = {
   whisperModel: path.resolve(projectRoot, process.env.WHISPER_MODEL || 'runtime/models/ggml-base.bin'),
   piperExecutable: path.resolve(projectRoot, process.env.PIPER_EXECUTABLE || 'runtime/piper-venv/Scripts/piper.exe'),
   piperVoiceModel: path.resolve(projectRoot, process.env.PIPER_VOICE_MODEL || 'runtime/voices/en_US-ljspeech-medium.onnx'),
-  piperVoiceConfig: path.resolve(projectRoot, process.env.PIPER_VOICE_CONFIG || 'runtime/voices/en_US-ljspeech-medium.onnx.json')
+  piperVoiceConfig: path.resolve(projectRoot, process.env.PIPER_VOICE_CONFIG || 'runtime/voices/en_US-ljspeech-medium.onnx.json'),
+  piperVoices: {
+    en: {
+      model: path.resolve(projectRoot, process.env.PIPER_VOICE_MODEL || 'runtime/voices/en_US-ljspeech-medium.onnx'),
+      config: path.resolve(projectRoot, process.env.PIPER_VOICE_CONFIG || 'runtime/voices/en_US-ljspeech-medium.onnx.json')
+    },
+    te: {
+      model: path.resolve(projectRoot, process.env.PIPER_TELUGU_VOICE_MODEL || 'runtime/voices/te_IN-maya-medium.onnx'),
+      config: path.resolve(projectRoot, process.env.PIPER_TELUGU_VOICE_CONFIG || 'runtime/voices/te_IN-maya-medium.onnx.json')
+    },
+    hi: {
+      model: path.resolve(projectRoot, process.env.PIPER_HINDI_VOICE_MODEL || 'runtime/voices/hi_IN-rohan-medium.onnx'),
+      config: path.resolve(projectRoot, process.env.PIPER_HINDI_VOICE_CONFIG || 'runtime/voices/hi_IN-rohan-medium.onnx.json')
+    }
+  }
 };

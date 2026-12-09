@@ -150,7 +150,7 @@ export function AppRoutes() {
             <Route path={ROUTES.LOGIN} element={<PublicOnlyRoute><LoginPage /></PublicOnlyRoute>} />
             <Route path={ROUTES.REGISTER} element={<PublicOnlyRoute><RegisterPage /></PublicOnlyRoute>} />
             <Route path={ROUTES.FORBIDDEN} element={<PublicLayout><ForbiddenPage /></PublicLayout>} />
-            <Route path="*" element={<NotFoundPage />} />
+            <Route path="*" element={<PublicLayout><NotFoundPage /></PublicLayout>} />
           </Routes>
         </Suspense>
       )}

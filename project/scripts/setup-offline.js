@@ -90,8 +90,12 @@ const speechAssets = [
   [config.whisperExecutable, 'Whisper executable (offline microphone transcription)'],
   [config.whisperModel, 'Whisper model (offline microphone transcription)'],
   [config.piperExecutable, 'Piper executable (offline speech output)'],
-  [config.piperVoiceModel, 'Piper voice model'],
-  [config.piperVoiceConfig, 'Piper voice configuration'],
+  ...Object.entries(config.piperVoices).flatMap(([language, voice]) => [
+    [voice.model, `${language} Piper voice model`],
+    [voice.config, `${language} Piper voice configuration`],
+  ]),
+  [path.join(config.projectRoot, '..', 'Frontend', 'public', 'assets', 'fonts', 'NotoSansTelugu.ttf'), 'Telugu font'],
+  [path.join(config.projectRoot, '..', 'Frontend', 'public', 'assets', 'fonts', 'NotoSansDevanagari.ttf'), 'Hindi font'],
 ];
 for (const [filePath, label] of speechAssets) {
   if (await fileExists(filePath)) ready(`${label} is present.`);

@@ -49,7 +49,51 @@ describe('HomePage', () => {
     expect(screen.queryByText('home.eyebrow')).not.toBeInTheDocument();
     expect(screen.queryByText('home.title')).not.toBeInTheDocument();
     expect(screen.queryByText('home.description')).not.toBeInTheDocument();
-    expect(container.querySelector('video')).toBeNull();
+    expect(container.querySelector('video[src="/omi-intro.mp4"]')).toBeNull();
+  });
+
+  it('plays the motivation video inside the hero glass panel', () => {
+    const { container } = render(<MemoryRouter><HomePage /></MemoryRouter>);
+
+    const panel = container.querySelector('.omi-home-hero-animation');
+    const video = panel.querySelector('video');
+    expect(panel).toHaveAttribute('aria-hidden', 'true');
+    expect(panel).toHaveClass('max-w-3xl');
+    expect(video).toHaveAttribute('src', '/home-motivation.mp4');
+    expect(video).toHaveProperty('muted', true);
+    expect(video).toHaveProperty('loop', true);
+    expect(video).toHaveProperty('autoplay', true);
+    expect(video).toHaveProperty('playsInline', true);
+    expect(panel.querySelector('.omi-glass-showcase__tile')).toBeNull();
+    expect(container.querySelectorAll('video')).toHaveLength(1);
+    const section = screen.getByRole('region', { name: 'home.motivationLabel' });
+    expect(section.querySelector('video')).toBeNull();
+  });
+
+  it('adds the decorative ink-and-wind animation to the motivation card and buttons', () => {
+    const { container } = render(<MemoryRouter><HomePage /></MemoryRouter>);
+
+    const section = screen.getByRole('region', { name: 'home.motivationLabel' });
+    expect(section).toHaveClass('omi-ink-card');
+    const scene = section.querySelector('.omi-ink-card__scene');
+    expect(scene).toHaveAttribute('aria-hidden', 'true');
+    expect(scene.querySelectorAll('.omi-ink-card__stroke')).toHaveLength(6);
+    expect(scene.querySelectorAll('.omi-ink-card__petal')).toHaveLength(6);
+    section.querySelectorAll('.omi-ink-card__bar').forEach((bar) => expect(bar).toHaveAttribute('aria-hidden', 'true'));
+    expect(screen.getByRole('heading', { name: 'home.motivationMotto' })).toHaveClass('omi-ink-card__title');
+    expect(section.querySelectorAll('.omi-ink-card__chip')).toHaveLength(4);
+    expect(section.querySelector('video, img')).toBeNull();
+    expect(container.querySelector('.omi-ink-actions')).toContainElement(screen.getByRole('button', { name: 'home.guestAction' }));
+  });
+
+  it('shows the glass tiles when the motivation video cannot load', () => {
+    const { container } = render(<MemoryRouter><HomePage /></MemoryRouter>);
+
+    const panel = container.querySelector('.omi-home-hero-animation');
+    fireEvent.error(panel.querySelector('video'));
+
+    expect(panel.querySelector('video')).toBeNull();
+    expect(panel.querySelectorAll('.omi-glass-showcase__tile')).toHaveLength(10);
   });
 
   it('shows the requested motivational quote and affirmations', () => {
@@ -65,7 +109,7 @@ describe('HomePage', () => {
     const animation = container.querySelector('.omi-home-hero-animation');
     expect(animation).toHaveAttribute('aria-hidden', 'true');
     expect(animation.textContent).toBe('');
-    expect(animation.querySelector('img, video, svg')).toBeNull();
+    expect(animation.querySelector('img, svg')).toBeNull();
   });
 
   it('opens the guest dashboard when continuing as a guest', () => {
@@ -100,6 +144,7 @@ describe('IntroScreen', () => {
     expect(video).toHaveAttribute('src', '/omi-intro.mp4');
     expect(video).toHaveProperty('controls', true);
     expect(video).toHaveProperty('playsInline', true);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'home.introSkip' })).not.toBeInTheDocument();
     expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
 

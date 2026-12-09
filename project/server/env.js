@@ -45,7 +45,12 @@ export const config = {
   clientBuildDir: path.join(projectRoot, 'client', 'dist'),
   port: Number(process.env.PORT || 4174),
   ollamaBaseUrl: ollamaUrl.origin,
-  chatModel: process.env.OLLAMA_CHAT_MODEL || 'qwen3:4b',
+  chatModel: process.env.MODEL_EN || process.env.OLLAMA_CHAT_MODEL || 'qwen3:4b',
+  languageModels: {
+    en: process.env.MODEL_EN || process.env.OLLAMA_CHAT_MODEL || 'qwen3:4b',
+    te: process.env.MODEL_TE || 'gemma3:4b',
+    hi: process.env.MODEL_HI || 'gemma3:4b'
+  },
   interviewerModel: process.env.INTERVIEWER_MODEL || process.env.OLLAMA_CHAT_MODEL || 'qwen3:4b',
   interviewerFallbackModel: process.env.INTERVIEWER_FALLBACK_MODEL || 'qwen2.5:3b',
   embeddingModel: process.env.OLLAMA_EMBED_MODEL || 'nomic-embed-text',

@@ -593,7 +593,13 @@ export function AIInterviewer() {
         aria-label={t('aiInterviewer.open')}
         onClick={() => openInterviewer()}
       >
-        <Bot aria-hidden="true" className="h-5 w-5" />
+        <img
+          src="/omi-minion.png"
+          alt=""
+          aria-hidden="true"
+          draggable="false"
+          className="ai-interviewer-launcher__minion -my-3 -ml-1 h-12 w-auto shrink-0"
+        />
         {t('aiInterviewer.open')}
       </Button>,
       document.body,

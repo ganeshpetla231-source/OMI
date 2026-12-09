@@ -151,6 +151,7 @@ export function createAIInterviewer({
   questionBankPath = path.join(config.projectRoot, '..', 'Frontend', 'src', 'assets', 'seed', 'questions.bank.en.json'),
   interviewerModel = config.interviewerModel,
   fallbackModel = config.interviewerFallbackModel,
+  languageModels = config.languageModels,
   firstTokenTimeoutMs = 30000,
   fallbackFirstTokenTimeoutMs = 30000,
   videoFirstTokenTimeoutMs = 120000,
@@ -256,7 +257,7 @@ export function createAIInterviewer({
   async function listModels() {
     const models = await ollama.listModels();
     const customModel = exactModelName(models, 'omi-qwen3-interview-finetuned');
-    const configuredModel = exactModelName(models, interviewerModel);
+    const configuredModel = exactModelName(models, languageModels?.en || interviewerModel);
     return {
       models,
       recommendedModel: customModel || configuredModel || exactModelName(models, fallbackModel) || models[0] || null,
@@ -265,10 +266,42 @@ export function createAIInterviewer({
     };
   }
 
-  async function resolveModel(requestedModel) {
+  async function resolveModel(requestedModel, language = 'en') {
     const available = await ollama.listModels();
     const requested = cleanString(requestedModel, 120);
-    const preferred = requested || exactModelName(available, 'omi-qwen3-interview-finetuned') || interviewerModel;
+    if (language === 'te' || language === 'hi') {
+      const preferred = languageModels?.[language] || 'gemma3:4b';
+      const installed = exactModelName(available, preferred);
+      const englishPreferred = requested && requested !== preferred
+        || exactModelName(available, 'omi-qwen3-interview-finetuned')
+        || languageModels?.en
+        || interviewerModel;
+      const englishModel = exactModelName(available, englishPreferred)
+        || exactModelName(available, languageModels?.en)
+        || exactModelName(available, interviewerModel)
+        || exactModelName(available, ollama.chatModel);
+      if (installed) {
+        return {
+          model: installed,
+          fallback: false,
+          fallbackModel: englishModel && englishModel !== installed ? englishModel : null,
+          reason: ''
+        };
+      }
+      if (englishModel) {
+        return {
+          model: englishModel,
+          fallback: true,
+          fallbackModel: null,
+          reason: `${preferred} is unavailable; continuing with the English model.`
+        };
+      }
+      throw new AppError(503, 'MODEL_MISSING', `Neither ${preferred} nor the configured English model is installed.`);
+    }
+    const preferred = requested
+      || exactModelName(available, languageModels?.en)
+      || exactModelName(available, 'omi-qwen3-interview-finetuned')
+      || interviewerModel;
     const installed = exactModelName(available, preferred);
     if (installed) {
       const smaller = exactModelName(available, fallbackModel);
@@ -333,6 +366,8 @@ export function createAIInterviewer({
     const skill = cleanString(body.skill, 100);
     const role = cleanString(body.role, 100);
     const language = cleanString(body.language, 40) || 'English';
+    const modelLanguage = { English: 'en', Telugu: 'te', Hindi: 'hi' }[language]
+      || (['en', 'te', 'hi'].includes(language) ? language : 'en');
     const summary = typeof body.summary === 'string' ? body.summary.trim().slice(-600) : '';
     const history = messageHistory(body.history);
     const askedQuestions = sanitizeAskedQuestions(body.askedQuestions);
@@ -358,7 +393,7 @@ export function createAIInterviewer({
     const requestStarted = performance.now();
     try {
       let modelSelection;
-      if (videoFrames.length) {
+      if (videoFrames.length && modelLanguage === 'en') {
         const availableModels = await ollama.listModels();
         const visionModel = availableModels.find(isVisionModel);
         if (!visionModel) {
@@ -383,14 +418,24 @@ export function createAIInterviewer({
           reason: ''
         };
       } else {
-        modelSelection = await resolveModel(body.model);
+        modelSelection = await resolveModel(body.model, modelLanguage);
       }
       const { model, fallback, fallbackModel: smallerModel, reason } = modelSelection;
       if (fallback) sendEvent(response, 'fallback', { model, message: reason });
 
       if (!videoFrames.length && !warmedModels.has(model) && typeof ollama.chat === 'function') {
         sendEvent(response, 'status', { text: 'Preparing the selected local model…' });
-        await warmModel(model);
+        try {
+          await warmModel(model);
+        } catch (error) {
+          if (!smallerModel) throw error;
+          modelSelection.model = smallerModel;
+          modelSelection.fallback = true;
+          modelSelection.fallbackModel = null;
+          modelSelection.reason = `The ${language} model could not start; continuing with the English model.`;
+          sendEvent(response, 'fallback', { model: smallerModel, message: modelSelection.reason });
+          await warmModel(smallerModel);
+        }
       }
 
       const lastHistoryMessage = history.at(-1);
@@ -434,7 +479,7 @@ export function createAIInterviewer({
         ...history,
         { role: 'user', content: message, ...(videoFrames.length ? { images: videoFrames } : {}) }
       ];
-      sendEvent(response, 'ready', { mode, difficulty, model });
+      sendEvent(response, 'ready', { mode, difficulty, model: modelSelection.model });
       async function streamModel(selectedModel, timeoutMs = firstTokenTimeoutMs) {
         const generationController = new AbortController();
         let firstTokenReceived = false;
@@ -455,6 +500,17 @@ export function createAIInterviewer({
             },
             {
               model: selectedModel,
+              language: (modelSelection.fallback || selectedModel === smallerModel) && modelLanguage !== 'en'
+                ? 'en'
+                : modelLanguage,
+              fallbackModel: smallerModel || languageModels?.en || interviewerModel,
+              onFallback: (message) => {
+                if (modelLanguage !== 'en') activeModel = smallerModel || languageModels?.en || interviewerModel;
+                sendEvent(response, 'fallback', {
+                  model: activeModel,
+                  message
+                });
+              },
               signal: AbortSignal.any([responseController.signal, generationController.signal]),
               options: {
                 num_predict: mode === 'teach' || mode === 'doubt' ? 192 : 128,
@@ -473,7 +529,7 @@ export function createAIInterviewer({
         }
       }
 
-      let activeModel = model;
+      let activeModel = modelSelection.model;
       const initialFirstTokenTimeoutMs = videoFrames.length ? videoFirstTokenTimeoutMs : firstTokenTimeoutMs;
       let streamResult = await streamModel(activeModel, initialFirstTokenTimeoutMs);
       if (streamResult.timedOut) {

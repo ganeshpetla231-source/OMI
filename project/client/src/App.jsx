@@ -125,6 +125,7 @@ export default function App() {
           body: JSON.stringify({ language: nextLanguage })
         });
         setInterview(translatedSession);
+        setSuccess(translatedSession.notice || '');
         const lastTurn = translatedSession.turns?.at(-1);
         setFeedback(lastTurn ? { ...lastTurn.feedback, responseTimeMs: lastTurn.responseTimeMs } : null);
         if (translatedSession.status === 'completed') {
@@ -283,7 +284,7 @@ export default function App() {
           if (!eventName || !dataLine) continue;
           const data = JSON.parse(dataLine);
           if (eventName === 'token') setAnswer((current) => current + data.text);
-          if (eventName === 'notice') setAnswer((current) => `${current}${data.text}\n\n`);
+          if (eventName === 'notice') setSuccess(data.text || '');
           if (eventName === 'sources') setAnswerPages(data.pages || []);
           if (eventName === 'error') throw new Error(data.message);
         }
@@ -315,6 +316,7 @@ export default function App() {
       });
       setInterview(session);
       setInterviewAnswer('');
+      setSuccess(session.notice || '');
       await refresh();
     } catch (cause) {
       setError(cause.message);
@@ -338,6 +340,7 @@ export default function App() {
         })
       });
       setFeedback({ ...result.feedback, responseTimeMs: result.responseTimeMs });
+      setSuccess(result.notice || '');
       setInterviewAnswer('');
       if (result.finished) {
         setInterview((current) => ({ ...current, status: 'completed', currentQuestion: '' }));
@@ -376,6 +379,7 @@ export default function App() {
         round: result.round
       }));
       setInterviewAnswer('');
+      setSuccess(result.notice || '');
       await refresh();
     } catch (cause) {
       setError(cause.message);

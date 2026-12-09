@@ -490,9 +490,12 @@ test('Q&A streams grounded text and the retrieved PDF page numbers', async () =>
     assert.match(body, /"pages":\[3\]/);
     assert.match(body, /event: timings/u);
     assert.match(body, /"modelLoadMs":10/u);
-    assert.deepEqual(streamOptions, {
+    const { onFallback, ...streamOptionsWithoutHandler } = streamOptions;
+    assert.equal(typeof onFallback, 'function');
+    assert.deepEqual(streamOptionsWithoutHandler, {
       options: { num_predict: 192 },
       keepAlive: '30m',
+      language: 'en',
       format: {
         type: 'object',
         properties: { answer: { type: 'string' } },

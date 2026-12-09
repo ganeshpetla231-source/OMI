@@ -73,6 +73,74 @@ test('model listing prefers the installed custom model and exposes an available 
   });
 });
 
+test('Telugu interviewer requests use Gemma and retain the trained model as fallback', async () => {
+  let streamOptions;
+  const interviewer = createAIInterviewer({
+    ollama: {
+      listModels: async () => ['omi-qwen3-interview-finetuned:latest', 'gemma3:4b', 'qwen2.5:3b'],
+      chat: async () => 'Ready',
+      streamChat: async (messages, onToken, options) => {
+        streamOptions = options;
+        assert.match(messages[0].content, /Reply language: Telugu/u);
+        onToken('తెలుగు సమాధానం.');
+        return {};
+      }
+    },
+    languageModels: {
+      en: 'omi-qwen3-interview-finetuned:latest',
+      te: 'gemma3:4b',
+      hi: 'gemma3:4b'
+    }
+  });
+  const response = new MockResponse();
+
+  await interviewer.stream({
+    message: 'Hello.',
+    mode: 'friendly',
+    language: 'Telugu',
+    model: 'omi-qwen3-interview-finetuned:latest'
+  }, response);
+
+  assert.equal(streamOptions.model, 'gemma3:4b');
+  assert.equal(streamOptions.language, 'te');
+  assert.equal(streamOptions.fallbackModel, 'omi-qwen3-interview-finetuned:latest');
+  assert.match(response.body, /తెలుగు సమాధానం/u);
+  assert.match(response.body, /event: done/u);
+});
+
+test('missing Gemma falls back to the configured English interviewer model', async () => {
+  let streamOptions;
+  const interviewer = createAIInterviewer({
+    ollama: {
+      listModels: async () => ['omi-qwen3-interview-finetuned:latest'],
+      chat: async () => 'Ready',
+      streamChat: async (_messages, onToken, options) => {
+        streamOptions = options;
+        onToken('English fallback reply.');
+        return {};
+      }
+    },
+    languageModels: {
+      en: 'omi-qwen3-interview-finetuned:latest',
+      te: 'gemma3:4b',
+      hi: 'gemma3:4b'
+    }
+  });
+  const response = new MockResponse();
+
+  await interviewer.stream({
+    message: 'Hello.',
+    mode: 'friendly',
+    language: 'Telugu',
+    model: 'omi-qwen3-interview-finetuned:latest'
+  }, response);
+
+  assert.equal(streamOptions.model, 'omi-qwen3-interview-finetuned:latest');
+  assert.equal(streamOptions.language, 'en');
+  assert.match(response.body, /gemma3:4b is unavailable; continuing with the English model/iu);
+  assert.match(response.body, /English fallback reply/u);
+});
+
 test('video questions use an installed vision model and send one key frame to Ollama', async () => {
   let promptMessages;
   let selectedModel;

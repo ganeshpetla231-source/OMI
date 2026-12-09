@@ -53,10 +53,10 @@ vi.mock('../components/auth/ChangePasswordModal', () => ({ ChangePasswordModal: 
 
 import { AppLayout } from './AppLayout';
 
-function renderLayout() {
+function renderLayout(path = '/') {
   return render(
     <ToastProvider>
-      <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+      <MemoryRouter initialEntries={[path]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
         <AppLayout><div>Current page</div></AppLayout>
       </MemoryRouter>
     </ToastProvider>,
@@ -98,6 +98,16 @@ describe('AppLayout navigation', () => {
     expect(document.getElementById('desktop-navigation')).toHaveClass('w-20');
     expect(screen.getByRole('link', { name: 'My notes' })).toHaveAttribute('title', 'My notes');
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('uses the photo background on every signed-in page and follows the chosen theme', () => {
+    for (const path of ['/dashboard', '/notes', '/settings']) {
+      const { container, unmount } = renderLayout(path);
+      const layout = container.querySelector('.app-layout');
+      expect(layout).toHaveClass('app-layout--photo', 'text-slate-900', 'dark:text-slate-100');
+      expect(layout).not.toHaveClass('dark');
+      unmount();
+    }
   });
 
   it('requires confirmation before signing out', async () => {

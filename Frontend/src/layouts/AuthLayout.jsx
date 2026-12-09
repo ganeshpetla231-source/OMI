@@ -8,7 +8,7 @@ import { LanguageSelector } from '../components/layout/LanguageSelector';
 export function AuthLayout({ title, children }) {
   const { t } = useTranslation();
   return (
-    <div className="flex min-h-screen flex-col bg-transparent">
+    <div className="omi-photo-layout flex min-h-screen flex-col bg-transparent text-slate-900 dark:text-slate-100">
       <OfflineBanner />
       <GuestBanner />
       <header className="glass-navigation flex min-h-16 items-center justify-between border-b px-4 sm:px-6">

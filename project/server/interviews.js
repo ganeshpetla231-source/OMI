@@ -112,7 +112,9 @@ async function findFallbackQuestion(
   askedQuestions,
   coverageComplete,
   currentQuestion = null,
-  sourceText = ''
+  sourceText = '',
+  language = 'en',
+  onFallback
 ) {
   const topicLabel = topic.trim().replace(/[?.!]+$/u, '');
   const referenceSentences = sourceText
@@ -131,7 +133,28 @@ async function findFallbackQuestion(
   ];
   for (const candidate of candidates) {
     if (!await repeatsAskedQuestion(ollama, candidate, askedQuestions, coverageComplete, currentQuestion)) {
-      return candidate;
+      if (language === 'en') return candidate;
+      const translated = await ollama.chat([
+        {
+          role: 'system',
+          content: 'Translate the interview question into the selected language using its native script. Return exactly one short question, without an introduction. Keep common technical terms in English.'
+        },
+        { role: 'user', content: candidate }
+      ], {
+        language,
+        options: { temperature: 0, num_predict: 96 },
+        onFallback
+      });
+      const questionText = translated.replace(/\s+/gu, ' ').trim();
+      if (!questionText || questionText.length > 240 || containsRoleArtifact(questionText)
+        || questionText.split(/\s+/u).length > 25
+        || questionText.split(/[.!?।]+/u).filter(Boolean).length > 1) {
+        continue;
+      }
+      const question = `${questionText.replace(/[?.!।]+$/u, '')}?`;
+      if (!await repeatsAskedQuestion(ollama, question, askedQuestions, coverageComplete, currentQuestion)) {
+        return question;
+      }
     }
   }
   return null;
@@ -194,7 +217,8 @@ export async function evaluateInterviewAnswer(ollama, {
   coveredTopics = [],
   weakAreas = [],
   round = 1,
-  coverageComplete = false
+  coverageComplete = false,
+  onFallback
 }) {
   const outputLanguage = { en: 'English', te: 'Telugu', hi: 'Hindi' }[language] || language;
   const referenceText = relevantReferenceText(question, sourceText);
@@ -253,7 +277,9 @@ export async function evaluateInterviewAnswer(ollama, {
           repeat_penalty: attempt === 0 ? 1.15 : 1.2,
           num_predict: 512
         },
-        think: false
+        think: false,
+        language,
+        onFallback
       });
     } catch (error) {
       const isTokenRepeatError = error instanceof AppError
@@ -294,14 +320,18 @@ export async function evaluateInterviewAnswer(ollama, {
               coveredTopics: [...coveredTopics, ...latestEvaluation.covered_topics],
               weakAreas: [...weakAreas, ...latestEvaluation.missing],
               round,
-              coverageComplete: coverageComplete || latestEvaluation.coverage_complete
+              coverageComplete: coverageComplete || latestEvaluation.coverage_complete,
+              onFallback
             })
             : await findFallbackQuestion(
               ollama,
               topic,
               askedQuestions,
               coverageComplete,
-              askedQuestions.at(-1) || null
+              askedQuestions.at(-1) || null,
+              '',
+              language,
+              onFallback
             );
           if (nextQuestion) return { ...latestEvaluation, next_question: nextQuestion };
         }
@@ -366,7 +396,8 @@ export async function generateQuestion(ollama, {
   coveredTopics = [],
   weakAreas = [],
   round = 1,
-  coverageComplete = false
+  coverageComplete = false,
+  onFallback
 }) {
   const outputLanguage = { en: 'English', te: 'Telugu', hi: 'Hindi' }[language] || language;
   const recentQuestions = askedQuestions.slice(-12);
@@ -405,7 +436,9 @@ export async function generateQuestion(ollama, {
         temperature: attempt > 0 ? 0.7 : (recentQuestions.length ? 0.6 : 0.2),
         num_predict: 96
       },
-      think: false
+      think: false,
+      language,
+      onFallback
     });
     try {
       const value = JSON.parse(content);
@@ -444,7 +477,9 @@ export async function generateQuestion(ollama, {
       askedQuestions,
       coverageComplete,
       null,
-      sourceText
+      sourceText,
+      language,
+      onFallback
     );
     if (fallback) return fallback;
   }

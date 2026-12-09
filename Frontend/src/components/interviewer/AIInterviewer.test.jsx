@@ -147,6 +147,16 @@ describe('AIInterviewer stage selections', () => {
     const launcher = screen.getByRole('button', { name: 'Ask OMI AI' });
     expect(launcher).toHaveClass('ai-interviewer-launcher');
     expect(launcher.parentElement).toBe(document.body);
+    const minion = launcher.querySelector('img.ai-interviewer-launcher__minion');
+    expect(minion).toHaveAttribute('src', '/omi-minion.png');
+    expect(minion).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('keeps the original interviewer video clips inside the panel', () => {
+    const { container } = renderInterviewer();
+
+    expect(container.querySelectorAll('video[src^="/avik/"]')).toHaveLength(6);
+    expect(document.querySelector('.omi-minion__image')).toBeNull();
   });
 
   afterEach(() => {

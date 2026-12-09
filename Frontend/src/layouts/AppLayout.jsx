@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { UserRole } from '../config/constants';
-import { useAuth } from '../context/AuthContext';
+import { UserRole } from '../config/constants';import { useAuth } from '../context/AuthContext';
 import { AIInterviewerProvider } from '../context/AIInterviewerContext';
 import { useTranslation } from '../context/LanguageContext';
 import { useOffline } from '../hooks/useOffline';
@@ -30,7 +29,6 @@ export function AppLayout({ children }) {
   const { t } = useTranslation();
   const { user, logout } = useAuth();
   const isAdmin = user?.role === UserRole.ADMIN;
-
   useEffect(() => {
     setUserMenuOpen(false);
   }, [location.pathname]);
@@ -80,7 +78,7 @@ export function AppLayout({ children }) {
 
   return (
     <AIInterviewerProvider>
-      <div className="app-layout min-h-screen overflow-x-hidden text-slate-900 dark:text-slate-100">
+      <div className="app-layout app-layout--photo min-h-screen overflow-x-hidden text-slate-900 dark:text-slate-100">
         <div data-print-hide><OfflineBanner /></div>
         <div data-print-hide><GuestBanner /></div>
         <Sidebar

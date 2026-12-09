@@ -34,7 +34,7 @@ function requestedLanguage(value) {
   return code;
 }
 
-async function translateRetrievalQuery(ollama, question, language, ownerId) {
+async function translateRetrievalQuery(ollama, question, language, ownerId, onFallback) {
   if (language === 'en') return question;
   const translated = await ollama.chat([
     {
@@ -45,7 +45,10 @@ async function translateRetrievalQuery(ollama, question, language, ownerId) {
   ], {
     options: { temperature: 0, num_predict: 160 },
     think: false,
-    ownerId
+    ownerId,
+    language,
+    enforceLanguage: false,
+    onFallback
   });
   if (typeof translated !== 'string' || !translated.trim()) {
     throw new AppError(502, 'QUERY_TRANSLATION_FAILED', 'The local model could not translate the PDF search question.');
@@ -53,7 +56,7 @@ async function translateRetrievalQuery(ollama, question, language, ownerId) {
   return translated.trim();
 }
 
-async function translateInterviewContent(ollama, interview, language) {
+async function translateInterviewContent(ollama, interview, language, onFallback) {
   const outputLanguage = OUTPUT_LANGUAGES[language];
   const feedbackShape = {
     type: 'object',
@@ -113,7 +116,7 @@ async function translateInterviewContent(ollama, interview, language) {
         content: `Translate every natural-language value to ${outputLanguage}, using its native script. Preserve JSON structure, scores, and booleans. Keep common technical terms in English. Do not translate names or code. Return only the required JSON object.`
       },
       { role: 'user', content: JSON.stringify(payload) }
-    ], { format, options: { temperature: 0, num_predict: 2048 }, think: false }));
+    ], { format, options: { temperature: 0, num_predict: 2048 }, think: false, language, onFallback }));
   } catch (error) {
     throw new AppError(502, 'INTERVIEW_TRANSLATION_FAILED', `The local model could not switch this interview to ${outputLanguage}: ${error.message}`);
   }
@@ -270,7 +273,7 @@ export function createApp({
     const body = request.body || {};
     const topic = typeof body.topic === 'string' ? body.topic.trim() : '';
     const difficulty = typeof body.difficulty === 'string' ? body.difficulty.trim() : '';
-    const language = typeof body.language === 'string' ? body.language.trim() : 'en';
+    const language = requestedLanguage(body.language);
     const sourceText = typeof body.sourceText === 'string' ? body.sourceText.trim() : '';
     const previousAnswer = typeof body.previousAnswer === 'string' ? body.previousAnswer.trim() : '';
     const askedQuestions = body.askedQuestions ?? [];
@@ -286,6 +289,7 @@ export function createApp({
       throw new AppError(400, 'INVALID_QUESTION_CONTEXT', 'Question context must be 5,000 characters or fewer.');
     }
     const activityType = body.activityType === 'active-listening' ? 'active-listening' : '';
+    let notice = '';
     const question = await generateQuestion(ollama, {
       topic,
       difficulty,
@@ -294,8 +298,9 @@ export function createApp({
       askedQuestions,
       previousAnswer,
       activityType,
+      onFallback: (message) => { notice = message; }
     });
-    response.json({ question });
+    response.json({ question, ...(notice ? { notice } : {}) });
   });
 
   app.post('/api/speech/transcribe', streamSpeechAudio, async (request, response) => {
@@ -534,6 +539,7 @@ export function createApp({
         retrievalMs: 0,
         modelAvailabilityMs: 0,
       };
+      let fallbackNotice = '';
       if (!question || question.length > 2000) {
         throw new AppError(400, 'INVALID_QUESTION', 'Enter a question up to 2,000 characters.');
       }
@@ -546,7 +552,13 @@ export function createApp({
         timings.documentLoadMs = Math.round(performance.now() - stageStarted);
         if (!document) throw new AppError(404, 'DOCUMENT_NOT_FOUND', 'That PDF is no longer in the local library.');
         stageStarted = performance.now();
-        const retrievalQuestion = await translateRetrievalQuery(ollama, question, language, request.ownerId);
+        const retrievalQuestion = await translateRetrievalQuery(
+          ollama,
+          question,
+          language,
+          request.ownerId,
+          (message) => { fallbackNotice = message; }
+        );
         timings.queryTranslationMs = Math.round(performance.now() - stageStarted);
         stageStarted = performance.now();
         const [queryEmbedding] = await ollama.embed([retrievalQuestion], { ownerId: request.ownerId });
@@ -581,9 +593,6 @@ export function createApp({
             { role: 'user', content: `Reply in ${OUTPUT_LANGUAGES[language]}. ${question}` }
           ];
 
-      let stageStarted = performance.now();
-      await ollama.requireModel(ollama.chatModel);
-      timings.modelAvailabilityMs = Math.round(performance.now() - stageStarted);
       response.status(200);
       response.set({
         'content-type': 'text/event-stream; charset=utf-8',
@@ -592,6 +601,7 @@ export function createApp({
         'x-accel-buffering': 'no'
       });
       response.flushHeaders();
+      if (fallbackNotice) sendEvent(response, 'notice', { text: fallbackNotice });
       if (document && !hasPdfSupport) {
         sendEvent(response, 'notice', { text: language === 'te'
           ? 'ఈ PDFలో ప్రశ్నకు సరిపడ సమాచారం లేదు.'
@@ -599,13 +609,15 @@ export function createApp({
             ? 'इस PDF में प्रश्न का उत्तर देने के लिए पर्याप्त जानकारी नहीं है।'
             : 'This PDF does not contain enough relevant information to answer the question.' });
       }
-      stageStarted = performance.now();
+      let stageStarted = performance.now();
       const modelTimings = await ollama.streamChat(
         messages,
         (token) => sendEvent(response, 'token', { text: token }),
         {
           options: { num_predict: 192 },
           keepAlive: '30m',
+          language,
+          onFallback: (message) => sendEvent(response, 'notice', { text: message }),
           format: {
             type: 'object',
             properties: { answer: { type: 'string' } },
@@ -682,7 +694,11 @@ export function createApp({
       sourcePages = [...new Set(relevant.flatMap((chunk) => chunk.pages))].sort((a, b) => a - b);
     }
 
-    const question = await generateQuestion(ollama, { topic, difficulty, language, sourceText });
+    let notice = '';
+    const question = await generateQuestion(ollama, {
+      topic, difficulty, language, sourceText,
+      onFallback: (message) => { notice = message; }
+    });
     const interview = {
       id: randomUUID(),
       ownerId: request.ownerId,
@@ -711,7 +727,8 @@ export function createApp({
       round: interview.round,
       currentQuestion: interview.currentQuestion,
       status: interview.status,
-      sourcePages
+      sourcePages,
+      ...(notice ? { notice } : {})
     });
   });
 
@@ -789,6 +806,7 @@ export function createApp({
       .map((item) => item.trim())
       .filter(Boolean))];
     const responseStartedAt = performance.now();
+    let notice = '';
     const feedback = await evaluateInterviewAnswer(ollama, {
       topic: interview.topic,
       difficulty: interview.difficulty,
@@ -800,7 +818,8 @@ export function createApp({
       coveredTopics,
       weakAreas,
       round: interview.round || 1,
-      coverageComplete: Boolean(interview.coverageComplete)
+      coverageComplete: Boolean(interview.coverageComplete),
+      onFallback: (message) => { notice = message; }
     });
     const responseTimeMs = Math.max(0, Math.round(performance.now() - responseStartedAt));
 
@@ -837,7 +856,8 @@ export function createApp({
       finished: false,
       round: interview.round,
       coverageComplete: interview.coverageComplete,
-      sourcePages: interview.sourcePages || []
+      sourcePages: interview.sourcePages || [],
+      ...(notice ? { notice } : {})
     });
   });
 
@@ -898,6 +918,7 @@ export function createApp({
       .flatMap((turn) => turn.feedback.missing)
       .map((item) => item.trim())
       .filter(Boolean))];
+    let notice = '';
     const nextQuestion = await generateQuestion(ollama, {
       topic: interview.topic,
       difficulty: interview.difficulty,
@@ -907,7 +928,8 @@ export function createApp({
       coveredTopics,
       weakAreas,
       round: interview.round || 1,
-      coverageComplete: Boolean(interview.coverageComplete)
+      coverageComplete: Boolean(interview.coverageComplete),
+      onFallback: (message) => { notice = message; }
     });
     interview.skippedQuestions = [
       ...skippedQuestions,
@@ -921,7 +943,8 @@ export function createApp({
       skippedQuestionIndex: pendingSkip.questionIndex,
       nextQuestionIndex: interview.questionIndex,
       nextQuestion: interview.currentQuestion,
-      round: interview.round || 1
+      round: interview.round || 1,
+      ...(notice ? { notice } : {})
     });
   });
 
@@ -953,8 +976,9 @@ export function createApp({
     const interview = await interviewStorage.find(request.params.id, request.ownerId);
     if (!interview || interview.ownerId !== request.ownerId) throw new AppError(404, 'INTERVIEW_NOT_FOUND', 'Interview not found.');
     const language = requestedLanguage(request.body?.language);
+    let notice = '';
     if ((interview.language || 'en') !== language) {
-      await translateInterviewContent(ollama, interview, language);
+      await translateInterviewContent(ollama, interview, language, (message) => { notice = message; });
       await interviewStorage.save(interview);
     }
     response.json({
@@ -972,7 +996,8 @@ export function createApp({
       pendingTurn: interview.pendingTurn || null,
       pendingSkip: interview.pendingSkip || null,
       skippedQuestions: interview.skippedQuestions || [],
-      turns: interview.turns
+      turns: interview.turns,
+      ...(notice ? { notice } : {})
     });
   });
 

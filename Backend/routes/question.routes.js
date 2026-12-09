@@ -6,12 +6,12 @@ const { questionFiltersValidation, generateValidation } = require("../validators
 
 const router = express.Router();
 
-router.get("/questions/categories", controller.listCategories);
+router.get("/questions/categories", protect, controller.listCategories);
 router.get("/questions/roles", controller.listRoles);
 router.get("/questions/skills", controller.listSkills);
-router.get("/questions/random", questionFiltersValidation, validate, controller.randomQuestions);
+router.get("/questions/random", protect, questionFiltersValidation, validate, controller.randomQuestions);
 router.post("/questions/generate", protect, generateValidation, validate, controller.generate);
-router.get("/questions", questionFiltersValidation, validate, controller.listQuestions);
-router.get("/questions/:id", controller.getQuestion);
+router.get("/questions", protect, questionFiltersValidation, validate, controller.listQuestions);
+router.get("/questions/:id", protect, controller.getQuestion);
 
 module.exports = router;

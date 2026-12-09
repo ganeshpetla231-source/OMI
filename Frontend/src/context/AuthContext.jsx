@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { authApi } from '../services/api';
 import { createGuestProfile, readGuestProfile } from '../services/offline/guestProfile';
@@ -15,8 +15,13 @@ import { setUnauthorizedHandler } from '../services/api/client';
 import { ROUTES } from '../config/routes';
 import { useToast } from '../components/ui/Toast';
 import { useTranslation } from './LanguageContext';
+import { localServiceRequest, localSpeechApiBase } from '../services/localSpeechApi';
 
 export const AuthContext = createContext(null);
+
+function IdentityBoundary({ children }) {
+  return <Fragment>{children}</Fragment>;
+}
 
 export function AuthProvider({ children }) {
   const navigate = useNavigate();
@@ -54,11 +59,19 @@ export function AuthProvider({ children }) {
     return () => setUnauthorizedHandler(null);
   }, [expireSession]);
 
-  const persistSession = useCallback((session) => {
+  const persistSession = useCallback(async (session) => {
     const nextUser = session?.user;
     const nextToken = session?.token;
     if (!nextUser || typeof nextUser !== 'object' || typeof nextToken !== 'string' || !nextToken.trim()) {
       throw new Error(t('auth.incompleteResponse'));
+    }
+    if (localStorage.getItem(GUEST_MODE_KEY) === 'true') {
+      try {
+        const response = await localServiceRequest(`${localSpeechApiBase}/guest/logout`, { method: 'POST' });
+        if (!response.ok) throw new Error(`Local guest session cleanup failed (${response.status}).`);
+      } catch (error) {
+        toast.error(error.message || 'Could not separate the guest session from this account.');
+      }
     }
     saveAuth({ user: nextUser, token: nextToken });
     expiredRef.current = false;
@@ -66,7 +79,7 @@ export function AuthProvider({ children }) {
     setToken(nextToken);
     setIsGuest(false);
     setRestoreError(null);
-  }, [t]);
+  }, [t, toast]);
 
   useEffect(() => {
     let active = true;
@@ -120,13 +133,13 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (payload) => {
     const result = await authApi.login(payload);
-    persistSession(result);
+    await persistSession(result);
     return result.user;
   }, [persistSession]);
 
   const register = useCallback(async (payload) => {
     const result = await authApi.register(payload);
-    persistSession(result);
+    await persistSession(result);
     return result.user;
   }, [persistSession]);
 
@@ -135,6 +148,14 @@ export function AuthProvider({ children }) {
     if (getStoredToken()) {
       try {
         await authApi.logout();
+      } catch (error) {
+        logoutError = error;
+      }
+    }
+    if (isGuest) {
+      try {
+        const response = await localServiceRequest(`${localSpeechApiBase}/guest/logout`, { method: 'POST' });
+        if (!response.ok) throw new Error(`Local guest session cleanup failed (${response.status}).`);
       } catch (error) {
         logoutError = error;
       }
@@ -151,7 +172,7 @@ export function AuthProvider({ children }) {
     toast.error(t('auth.logoutFailed'));
     }
     navigate(ROUTES.LOGIN, { replace: true });
-  }, [navigate, t, toast]);
+  }, [isGuest, navigate, t, toast]);
 
   const continueAsGuest = useCallback(() => {
     if (getStoredToken()) throw new Error('Sign out before continuing as a guest.');
@@ -241,7 +262,19 @@ export function AuthProvider({ children }) {
     finishAccountDeletion,
   }), [user, token, isGuest, guestProfile, loading, restoreError, login, register, logout, continueAsGuest, refreshUser, updateCurrentUser, changePassword, finishAccountDeletion]);
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  const identityKey = user?.id
+    ? `user:${user.id}`
+    : isGuest && guestProfile?.guestId
+      ? `guest:${guestProfile.guestId}`
+      : token
+        ? 'authenticated'
+        : 'anonymous';
+
+  return (
+    <AuthContext.Provider value={value}>
+      <IdentityBoundary key={identityKey}>{children}</IdentityBoundary>
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {

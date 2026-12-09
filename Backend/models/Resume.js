@@ -8,6 +8,9 @@ const resumeSchema = new mongoose.Schema(
     mimeType: { type: String, required: true },
     sizeBytes: { type: Number, required: true, min: 0 },
     filePath: { type: String, required: true },
+    cloudinaryStatus: { type: String, enum: ["pending", "uploaded"], default: "pending" },
+    cloudinaryPublicId: { type: String, default: null, select: false },
+    cloudinaryResourceType: { type: String, default: null, select: false },
     extractedText: { type: String, default: "", select: false },
     extracted: {
       education: [{ type: String, trim: true }],
@@ -28,6 +31,9 @@ resumeSchema.set("toJSON", {
   transform: (document, returned) => {
     delete returned.__v;
     delete returned.filePath;
+    delete returned.cloudinaryStatus;
+    delete returned.cloudinaryPublicId;
+    delete returned.cloudinaryResourceType;
     delete returned.extractedText;
     returned.id = returned._id.toString();
     delete returned._id;

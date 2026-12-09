@@ -46,7 +46,7 @@
     "removeVideo": "Remove",
     "videoPreview": "Selected video preview",
     "processingVideo": "Reading video frames locally…",
-    "videoReady": "Video ready; {count} frames will ground your answers.",
+    "videoReady": "Video ready; one key frame will ground your answers.",
     "visionModelUnavailable": "Install a local vision model such as qwen2.5vl or llava in Ollama to ask questions about video.",
     "invalidVideo": "Choose a supported video file.",
     "videoTooLarge": "Choose a video smaller than 100 MB.",

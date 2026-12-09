@@ -1,5 +1,5 @@
-const FRAME_COUNT = 6;
-const MAX_FRAME_EDGE = 640;
+const FRAME_COUNT = 1;
+const MAX_FRAME_EDGE = 320;
 const FRAME_QUALITY = 0.72;
 
 function waitForVideoEvent(video, eventName) {

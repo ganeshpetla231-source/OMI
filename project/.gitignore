@@ -5,8 +5,12 @@ runtime/
 client/public/assets/tessdata/tel.traineddata.gz
 data/documents.json
 data/interviews.json
+data/.guest-cookie-secret
 data/uploads/
 data/document-pages/
+data/speech-assets.json
+data/speech-archive/
+data/cloudinary-deletions.json
 data/processed/
 training/checkpoints/
 training/exports/

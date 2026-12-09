@@ -3,16 +3,42 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createApp } from '../server/app.js';
-import { createDocumentStorage, createInterviewStorage } from '../server/storage.js';
+import { createApp as createLocalApp } from '../server/app.js';
+import { createDocumentStorage, createInterviewStorage, createSpeechStorage } from '../server/storage.js';
 
-async function withServer(app, run) {
+const TEST_TOKEN = 'app-test-token';
+const TEST_OWNER_ID = 'test-owner';
+
+function createApp(options = {}) {
+  return createLocalApp({
+    verifyToken: (token) => token === TEST_TOKEN ? TEST_OWNER_ID : null,
+    ...options,
+  });
+}
+
+async function withServer(app, run, cookieJar = { value: '' }) {
   const server = await new Promise((resolve) => {
     const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
   });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(typeof input === 'string' ? input : input.url, baseUrl);
+    if (url.origin !== baseUrl) return originalFetch(input, options);
+    const headers = new Headers(options.headers || {});
+    if (!cookieJar.guestMode && !headers.has('authorization')) {
+      headers.set('authorization', `Bearer ${cookieJar.token || TEST_TOKEN}`);
+    }
+    if (cookieJar.value && !headers.has('cookie')) headers.set('cookie', cookieJar.value);
+    const response = await originalFetch(input, { ...options, headers });
+    const setCookie = response.headers.get('set-cookie');
+    if (setCookie) cookieJar.value = setCookie.split(';', 1)[0];
+    return response;
+  };
   try {
-    await run(`http://127.0.0.1:${server.address().port}`);
+    await run(baseUrl);
   } finally {
+    globalThis.fetch = originalFetch;
     await new Promise((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());
     });
@@ -48,6 +74,118 @@ test('document upload embeds and stores page-aware chunks', async () => {
     assert.deepEqual(saved[0].chunks[0].pages, [4]);
     assert.equal(saved[0].chunks[0].embedding[1], 1);
   });
+});
+
+test('accounts and guests cannot read or alter another owner PDFs or interviews', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'omi-owner-isolation-test-'));
+  const documentStorage = createDocumentStorage(path.join(root, 'documents.json'));
+  const interviewStorage = createInterviewStorage(path.join(root, 'interviews.json'));
+  const uploadDirectory = path.join(root, 'uploads');
+  let embeddingCalls = 0;
+  const options = {
+    verifyToken: (token) => ({ 'account-a': 'owner-a', 'account-b': 'owner-b' })[token] || null,
+    guestSecretPath: path.join(root, '.guest-cookie-secret'),
+    uploadDirectory,
+    documentProcessor: { enqueue: async () => {} },
+    documentStorage,
+    interviewStorage,
+    ollama: {
+      embed: async (texts) => {
+        embeddingCalls += 1;
+        return texts.map(() => [1, 0]);
+      }
+    }
+  };
+  const app = createApp(options);
+  let documentId;
+  let uploadedPdfId;
+  const interviewId = 'interview-owned-by-a';
+
+  try {
+    await documentStorage.save({ id: 'legacy-ownerless-document', name: 'legacy.pdf' });
+    await interviewStorage.save({
+      id: 'legacy-ownerless-interview',
+      topic: 'Legacy',
+      turns: [],
+      skippedQuestions: [],
+      status: 'completed'
+    });
+
+    await withServer(app, async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/documents`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'private.pdf',
+          ownerId: 'owner-b',
+          pages: [{ page: 1, text: 'Confidential account A source material.' }]
+        })
+      });
+      assert.equal(response.status, 201);
+      documentId = (await response.json()).id;
+      assert.equal((await documentStorage.find(documentId, 'owner-a')).ownerId, 'owner-a');
+
+      const form = new FormData();
+      form.append('pdf', new Blob(['%PDF-1.7 private upload'], { type: 'application/pdf' }), 'private-upload.pdf');
+      const uploadResponse = await fetch(`${baseUrl}/api/documents/upload`, { method: 'POST', body: form });
+      assert.equal(uploadResponse.status, 202);
+      uploadedPdfId = (await uploadResponse.json()).id;
+      assert.equal((await documentStorage.findMetadata(uploadedPdfId, 'owner-a')).ownerId, 'owner-a');
+
+      await interviewStorage.save({
+        id: interviewId,
+        ownerId: 'owner-a',
+        topic: 'Private interview',
+        difficulty: 'easy',
+        turns: [{ question: 'Private question', answer: 'Private answer' }],
+        skippedQuestions: [],
+        status: 'completed',
+        createdAt: new Date().toISOString()
+      });
+    }, { value: '', token: 'account-a' });
+
+    await withServer(app, async (baseUrl) => {
+      assert.deepEqual(await (await fetch(`${baseUrl}/api/documents`)).json(), []);
+      assert.deepEqual(await (await fetch(`${baseUrl}/api/interviews`)).json(), []);
+      for (const url of [
+        `/api/documents/${documentId}/processing`,
+        `/api/documents/${uploadedPdfId}/processing`,
+        `/api/interviews/${interviewId}`,
+        `/api/interviews/${interviewId}/report`
+      ]) {
+        assert.equal((await fetch(`${baseUrl}${url}`)).status, 404);
+      }
+      assert.equal((await fetch(`${baseUrl}/api/documents/${documentId}`, { method: 'DELETE' })).status, 404);
+      assert.equal((await fetch(`${baseUrl}/api/documents/${uploadedPdfId}`, { method: 'DELETE' })).status, 404);
+      const askResponse = await fetch(`${baseUrl}/api/ask`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ question: 'What does the PDF say?', documentId })
+      });
+      assert.equal(askResponse.status, 404);
+      assert.equal(embeddingCalls, 1);
+      assert.ok(await documentStorage.find(documentId, 'owner-a'));
+      assert.ok(await documentStorage.findMetadata(uploadedPdfId, 'owner-a'));
+      await fs.access(path.join(uploadDirectory, `${uploadedPdfId}.pdf`));
+    }, { value: '', token: 'account-b' });
+
+    const guestJar = { value: '', guestMode: true };
+    await withServer(app, async (baseUrl) => {
+      assert.deepEqual(await (await fetch(`${baseUrl}/api/documents`)).json(), []);
+      assert.deepEqual(await (await fetch(`${baseUrl}/api/interviews`)).json(), []);
+      assert.match(guestJar.value, /^omi_guest=/u);
+    }, guestJar);
+
+    const restartedApp = createApp(options);
+    await withServer(restartedApp, async (baseUrl) => {
+      const documents = await (await fetch(`${baseUrl}/api/documents`)).json();
+      assert.deepEqual(documents.map((item) => item.id), [documentId, uploadedPdfId]);
+      const interviews = await (await fetch(`${baseUrl}/api/interviews`)).json();
+      assert.deepEqual(interviews.map((item) => item.id), [interviewId]);
+    }, { value: '', token: 'account-a' });
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
 
 test('empty PDFs return an explicit client error', async () => {
@@ -99,11 +237,13 @@ test('deleting a PDF removes its upload, metadata, and indexed page chunks', asy
   const id = 'document-to-delete';
   const uploadPath = path.join(uploadDirectory, `${id}.pdf`);
   const pagePath = path.join(root, 'data', 'document-pages', id, 'page-00000001.json');
-  const document = { id, name: 'notes.pdf', pageFiles: true, chunkCount: 1 };
+  const document = { id, ownerId: TEST_OWNER_ID, name: 'notes.pdf', pageFiles: true, chunkCount: 1 };
   await fs.mkdir(uploadDirectory, { recursive: true });
   await fs.writeFile(uploadPath, '%PDF-1.7');
   await storage.save(document);
-  await storage.savePageChunks(id, 1, [{ id: 'chunk-1', text: 'Local page text', pages: [1], embedding: [1, 0] }]);
+  await storage.savePageChunks(id, 1, [
+    { id: 'chunk-1', ownerId: TEST_OWNER_ID, text: 'Local page text', pages: [1], embedding: [1, 0] }
+  ], TEST_OWNER_ID);
   const app = createApp({
     documentStorage: storage,
     documentProcessor: { enqueue: async () => {} },
@@ -127,8 +267,8 @@ test('deleting a PDF removes its upload, metadata, and indexed page chunks', asy
 test('delete all local PDFs removes every stored document', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'omi-document-delete-all-test-'));
   const storage = createDocumentStorage(path.join(root, 'data', 'documents.json'));
-  await storage.save({ id: 'first', name: 'first.pdf' });
-  await storage.save({ id: 'second', name: 'second.pdf' });
+  await storage.save({ id: 'first', ownerId: TEST_OWNER_ID, name: 'first.pdf' });
+  await storage.save({ id: 'second', ownerId: TEST_OWNER_ID, name: 'second.pdf' });
   const app = createApp({
     documentStorage: storage,
     documentProcessor: { enqueue: async () => {} },
@@ -219,6 +359,8 @@ test('oversized streamed PDFs are rejected with an explicit size error', async (
 test('local speech routes transcribe WAV uploads and return Piper WAV audio', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'omi-speech-test-'));
   const speechUploadDirectory = path.join(root, 'speech-uploads');
+  const speechArchiveDirectory = path.join(root, 'speech-archive');
+  const speechStorage = createSpeechStorage(path.join(root, 'speech-assets.json'));
   const wav = Buffer.alloc(44);
   wav.write('RIFF', 0, 'ascii');
   wav.writeUInt32LE(36, 4);
@@ -241,7 +383,9 @@ test('local speech routes transcribe WAV uploads and return Piper WAV audio', as
       }
     },
     documentStorage: { list: async () => [] },
+    speechStorage,
     speechUploadDirectory,
+    speechArchiveDirectory,
     speechUploadLimitBytes: 1024
   });
 
@@ -269,6 +413,12 @@ test('local speech routes transcribe WAV uploads and return Piper WAV audio', as
         prompt: 'JavaScript, array methods, for loop'
       });
       assert.deepEqual(await fs.readdir(speechUploadDirectory), []);
+      const archivedFiles = await fs.readdir(speechArchiveDirectory);
+      assert.equal(archivedFiles.length, 1);
+      assert.equal((await fs.readFile(path.join(speechArchiveDirectory, archivedFiles[0]))).toString('ascii', 0, 4), 'RIFF');
+      const archivedAssets = await speechStorage.list(TEST_OWNER_ID);
+      assert.equal(archivedAssets.length, 1);
+      assert.equal(archivedAssets[0].cloudinaryStatus, 'pending');
 
       const invalidForm = new FormData();
       invalidForm.append('audio', new Blob([Buffer.alloc(44)], { type: 'audio/wav' }), 'bad.wav');
@@ -298,8 +448,9 @@ test('local speech routes transcribe WAV uploads and return Piper WAV audio', as
 test('Q&A streams grounded text and the retrieved PDF page numbers', async () => {
   const document = {
     id: 'doc-1',
+    ownerId: TEST_OWNER_ID,
     name: 'notes.pdf',
-    chunks: [{ id: 'chunk-1', text: 'Use examples to make an answer concrete.', pages: [3], embedding: [1, 0] }]
+    chunks: [{ id: 'chunk-1', ownerId: TEST_OWNER_ID, text: 'Use examples to make an answer concrete.', pages: [3], embedding: [1, 0] }]
   };
   const streamedMessages = [];
   let streamOptions;
@@ -357,8 +508,9 @@ test('Q&A without relevant PDF excerpts says the answer is not in the PDF', asyn
   let prompt = '';
   const document = {
     id: 'doc-1',
+    ownerId: TEST_OWNER_ID,
     name: 'notes.pdf',
-    chunks: [{ id: 'chunk-1', text: 'The service stores data in PostgreSQL.', pages: [3], embedding: [0, 1] }]
+    chunks: [{ id: 'chunk-1', ownerId: TEST_OWNER_ID, text: 'The service stores data in PostgreSQL.', pages: [3], embedding: [0, 1] }]
   };
   const app = createApp({
     ollama: {
@@ -576,12 +728,13 @@ test('submitted answers are saved before evaluation and can resume after a serve
 
   try {
     let sessionId;
+    const cookieJar = { value: '' };
     await withServer(firstApp, async (baseUrl) => {
       const startResponse = await fetch(`${baseUrl}/api/interviews`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ topic: 'React', difficulty: 'easy' })
-      });
+      }, cookieJar);
       const session = await startResponse.json();
       sessionId = session.id;
       const answerResponse = await fetch(`${baseUrl}/api/interviews/${session.id}/answer`, {
@@ -625,7 +778,7 @@ test('submitted answers are saved before evaluation and can resume after a serve
           answer: restored.pendingTurn.answer,
           questionIndex: restored.pendingTurn.questionIndex
         })
-      });
+      }, cookieJar);
       assert.equal(retryResponse.status, 200);
       const result = await retryResponse.json();
       assert.equal(result.nextQuestion, 'How does a setter update state?');
@@ -710,8 +863,9 @@ test('skipping saves the question, generates a distinct next question, and is id
 test('text interviews include retrieved PDF page citations on start and feedback', async () => {
   const document = {
     id: 'doc-react',
+    ownerId: TEST_OWNER_ID,
     name: 'react-notes.pdf',
-    chunks: [{ id: 'chunk-react', text: 'React hooks let function components manage state and effects.', pages: [7], embedding: [1, 0] }]
+    chunks: [{ id: 'chunk-react', ownerId: TEST_OWNER_ID, text: 'React hooks let function components manage state and effects.', pages: [7], embedding: [1, 0] }]
   };
   const saved = [];
   let questionPrompt = '';

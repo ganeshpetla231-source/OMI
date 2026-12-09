@@ -7,9 +7,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { createCanvas } from '@napi-rs/canvas';
-import { createApp } from '../server/app.js';
+import { createApp as createLocalApp } from '../server/app.js';
 import { createDocumentProcessor, openPdfDocument } from '../server/pdf-processing.js';
 import { createDocumentStorage } from '../server/storage.js';
+
+const TEST_TOKEN = 'pdf-test-token';
+const TEST_OWNER_ID = 'test-owner';
+
+function createApp(options = {}) {
+  return createLocalApp({
+    verifyToken: (token) => token === TEST_TOKEN ? TEST_OWNER_ID : null,
+    ...options,
+  });
+}
 
 function makeTextPdf(text) {
   const content = `BT /F1 16 Tf 72 720 Td (${text.replace(/[()\\]/gu, '\\$&')}) Tj ET\n`;
@@ -112,13 +122,29 @@ async function writePaddedPdf(filePath, text, size) {
   }
 }
 
-async function withServer(app, run) {
+async function withServer(app, run, cookieJar = { value: '' }) {
   const server = await new Promise((resolve) => {
     const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
   });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(typeof input === 'string' ? input : input.url, baseUrl);
+    if (url.origin !== baseUrl) return originalFetch(input, options);
+    const headers = new Headers(options.headers || {});
+    if (!cookieJar.guestMode && !headers.has('authorization')) {
+      headers.set('authorization', `Bearer ${TEST_TOKEN}`);
+    }
+    if (cookieJar.value && !headers.has('cookie')) headers.set('cookie', cookieJar.value);
+    const response = await originalFetch(input, { ...options, headers });
+    const setCookie = response.headers.get('set-cookie');
+    if (setCookie) cookieJar.value = setCookie.split(';', 1)[0];
+    return response;
+  };
   try {
-    await run(`http://127.0.0.1:${server.address().port}`);
+    await run(baseUrl);
   } finally {
+    globalThis.fetch = originalFetch;
     await new Promise((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());
     });
@@ -134,7 +160,8 @@ function uploadFile(baseUrl, filePath, filename) {
       method: 'POST',
       headers: {
         'content-type': `multipart/form-data; boundary=${boundary}`,
-        'content-length': prefix.length + size + suffix.length
+        'content-length': prefix.length + size + suffix.length,
+        authorization: `Bearer ${TEST_TOKEN}`
       }
     }, (response) => {
       let body = '';
@@ -158,7 +185,7 @@ function uploadFile(baseUrl, filePath, filename) {
 }
 
 function createMemoryStorage(initialDocument, existingPages = new Map()) {
-  let document = { ...initialDocument };
+  let document = { ownerId: 'test-owner', ...initialDocument };
   return {
     pages: existingPages,
     async list() {
@@ -171,8 +198,10 @@ function createMemoryStorage(initialDocument, existingPages = new Map()) {
       document = { ...updated };
       return { ...document };
     },
-    async savePageChunks(id, page, chunks) {
+    async savePageChunks(id, page, chunks, ownerId) {
       assert.equal(id, document.id);
+      assert.equal(ownerId, document.ownerId);
+      assert.ok(chunks.every((chunk) => chunk.ownerId === ownerId));
       existingPages.set(page, chunks);
     },
     get document() {
@@ -223,6 +252,7 @@ test('PDF.js processes a 120 MB PDF using bounded byte ranges', async () => {
   await fs.mkdir(uploadDirectory, { recursive: true });
   await documentStorage.save({
     id,
+    ownerId: 'test-owner',
     name: 'large-range.pdf',
     uploadedAt: new Date().toISOString(),
     pageCount: 0,
@@ -248,7 +278,7 @@ test('PDF.js processes a 120 MB PDF using bounded byte ranges', async () => {
   });
 
   try {
-    await processor.enqueue(id);
+    await processor.enqueue(id, 'test-owner');
     const document = await documentStorage.find(id);
     assert.equal(document.status, 'ready');
     assert.equal(document.pageCount, 1);
@@ -315,17 +345,18 @@ test('page chunks persist separately and are hydrated when a document is opened'
   try {
     await storage.save({
       id: 'page-doc',
+      ownerId: 'test-owner',
       name: 'pages.pdf',
       pageFiles: true,
       chunkCount: 1,
       chunks: []
     });
-    await storage.savePageChunks('page-doc', 1, [chunk]);
-    const metadata = await storage.findMetadata('page-doc');
-    const document = await storage.find('page-doc');
+    await storage.savePageChunks('page-doc', 1, [{ ...chunk, ownerId: 'test-owner' }], 'test-owner');
+    const metadata = await storage.findMetadata('page-doc', 'test-owner');
+    const document = await storage.find('page-doc', 'test-owner');
 
     assert.equal(Object.hasOwn(metadata, 'chunks'), false);
-    assert.deepEqual(document.chunks, [chunk]);
+    assert.deepEqual(document.chunks, [{ ...chunk, ownerId: 'test-owner' }]);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
@@ -337,6 +368,7 @@ test('processing recovery resumes after the last persisted page', async () => {
   const documentStorage = createDocumentStorage(path.join(root, 'data', 'documents.json'));
   await documentStorage.save({
     id,
+    ownerId: 'test-owner',
     name: 'resume.pdf',
     uploadedAt: new Date().toISOString(),
     pageCount: 3,
@@ -350,8 +382,8 @@ test('processing recovery resumes after the last persisted page', async () => {
     chunks: []
   });
   await documentStorage.savePageChunks(id, 1, [
-    { id: 'existing', text: 'page one', pages: [1], embedding: [1, 0] }
-  ]);
+    { id: 'existing', ownerId: 'test-owner', text: 'page one', pages: [1], embedding: [1, 0] }
+  ], 'test-owner');
   const processedPages = [];
   await fs.writeFile(path.join(root, `${id}.pdf`), '%PDF-1.7');
   const processor = createDocumentProcessor({
@@ -371,8 +403,8 @@ test('processing recovery resumes after the last persisted page', async () => {
 
   try {
     await processor.recover();
-    const metadata = await documentStorage.findMetadata(id);
-    const document = await documentStorage.find(id);
+    const metadata = await documentStorage.findMetadata(id, 'test-owner');
+    const document = await documentStorage.find(id, 'test-owner');
     assert.deepEqual(processedPages, [2, 3]);
     assert.equal(metadata.status, 'ready');
     assert.equal(metadata.processedPages, 3);
@@ -414,7 +446,7 @@ test('blank PDFs fail with a visible no-readable-text message', async () => {
   });
 
   try {
-    await processor.enqueue(id);
+    await processor.enqueue(id, 'test-owner');
     assert.equal(documentStorage.document.status, 'failed');
     assert.match(documentStorage.document.error, /No readable text/u);
     await assert.rejects(fs.stat(path.join(root, `${id}.pdf`)), { code: 'ENOENT' });
@@ -452,7 +484,7 @@ test('password-protected PDFs surface an unlock instruction', async () => {
   });
 
   try {
-    await processor.enqueue(id);
+    await processor.enqueue(id, 'test-owner');
     assert.equal(documentStorage.document.status, 'failed');
     assert.equal(documentStorage.document.error, 'This PDF is password-protected. Remove its password and upload an unlocked copy.');
   } finally {
@@ -484,7 +516,7 @@ test('corrupted PDFs are marked failed with an explicit repair message', async (
   });
 
   try {
-    await processor.enqueue(id);
+    await processor.enqueue(id, 'test-owner');
     assert.equal(documentStorage.document.status, 'failed');
     assert.match(documentStorage.document.error, /corrupted or invalid/u);
   } finally {

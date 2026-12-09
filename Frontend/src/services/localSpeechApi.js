@@ -1,8 +1,16 @@
 import { convertRecordedAudioToWav } from '../utils/recordedAudio';
 
 import { localServiceUrl } from '../utils/localServiceUrl';
+import { getStoredToken } from '../utils/authStorage';
 
 export const localSpeechApiBase = localServiceUrl(import.meta.env.VITE_LOCAL_SPEECH_API_URL || '/coach-api');
+
+export function localServiceRequest(url, options = {}) {
+  const headers = new Headers(options.headers || {});
+  const token = getStoredToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  return fetch(url, { ...options, headers, credentials: 'include' });
+}
 
 async function responseError(response) {
   let body = null;
@@ -15,7 +23,7 @@ async function responseError(response) {
 }
 
 export async function getLocalSpeechCapabilities() {
-  const response = await fetch(`${localSpeechApiBase}/speech/health`);
+  const response = await localServiceRequest(`${localSpeechApiBase}/speech/health`);
   if (!response.ok) throw await responseError(response);
   return response.json();
 }
@@ -28,7 +36,7 @@ export async function transcribeRecordedAudio(blob, { language = 'auto', prompt 
   form.append('audio', wav, 'answer.wav');
   form.append('language', language);
   if (typeof prompt === 'string' && prompt.trim()) form.append('prompt', prompt.trim());
-  const response = await fetch(`${localSpeechApiBase}/speech/transcribe`, {
+  const response = await localServiceRequest(`${localSpeechApiBase}/speech/transcribe`, {
     method: 'POST',
     body: form,
   });
@@ -41,7 +49,7 @@ export async function transcribeRecordedAudio(blob, { language = 'auto', prompt 
 }
 
 export async function synthesizeLocalSpeech(text, signal) {
-  const response = await fetch(`${localSpeechApiBase}/speech/synthesize`, {
+  const response = await localServiceRequest(`${localSpeechApiBase}/speech/synthesize`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ text }),

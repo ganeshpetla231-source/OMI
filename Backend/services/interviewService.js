@@ -3,9 +3,11 @@ const Interview = require("../models/Interview");
 const Answer = require("../models/Answer");
 const { generateQuestions } = require("./questionGenerator");
 const ApiError = require("../utils/ApiError");
+const { recordDeletions } = require("./syncTombstones");
 
-function freezeQuestions(items, style) {
+function freezeQuestions(items, style, userId) {
   return items.map((item) => ({
+    ownerId: userId,
     questionId: String(item.id || item._id || item.questionId || ""),
     text: item.text,
     expectedAnswer: item.expectedAnswer || "",
@@ -39,7 +41,7 @@ async function createInterview(userId, setup) {
     userId
   });
 
-  const questions = freezeQuestions(generated.questions, setup.style);
+  const questions = freezeQuestions(generated.questions, setup.style, userId);
   if (!questions.length) {
     throw new ApiError(400, "No interview questions are available");
   }
@@ -84,6 +86,7 @@ async function generateNextQuestion(userId, id, afterQuestionIndex) {
   const recentSnapshots = interview.questions.slice(-4);
   const recentAnswers = await Answer.find({
     interview: interview._id,
+    user: userId,
     questionId: { $in: recentSnapshots.map((question) => question.questionId) }
   }).select("questionId answerText status").lean();
   const answersByQuestion = new Map(recentAnswers.map((answer) => [answer.questionId, answer]));
@@ -118,7 +121,7 @@ async function generateNextQuestion(userId, id, afterQuestionIndex) {
     coveredTopics: context.coveredTopics,
     questionNumber: interview.questions.length + 1,
   });
-  const question = freezeQuestions(generated.questions, interview.style)[0];
+  const question = freezeQuestions(generated.questions, interview.style, userId)[0];
   if (!question) throw new ApiError(500, "Could not generate the next interview question");
 
   const updated = await Interview.findOneAndUpdate(
@@ -195,10 +198,20 @@ async function autosaveInterview(userId, id, updates) {
 
 async function deleteInterview(userId, id) {
   const interview = await findOwnedInterview(userId, id);
-
+  for (const name of ["Answer", "Report", "Evaluation"]) {
+    const model = mongoose.models[name];
+    if (!model) continue;
+    const related = await model.find({
+      user: userId,
+      $or: [{ interview: interview._id }, { interviewId: interview._id }]
+    }).select("_id");
+    await recordDeletions(userId, name, related);
+  }
+  await recordDeletions(userId, "Interview", [interview._id]);
   for (const name of ["Answer", "Report", "Evaluation"]) {
     if (!mongoose.models[name]) continue;
     await mongoose.models[name].deleteMany({
+      user: userId,
       $or: [{ interview: interview._id }, { interviewId: interview._id }]
     });
   }
@@ -267,7 +280,7 @@ async function completeInterview(userId, id, clientEvaluation) {
     for (let index = 0; index < interview.questions.length; index += 1) {
       const snapshot = interview.questions[index];
       await Answer.updateOne(
-        { interview: interview._id, questionId: snapshot.questionId },
+        { interview: interview._id, user: userId, questionId: snapshot.questionId },
         {
           $setOnInsert: {
             interview: interview._id,

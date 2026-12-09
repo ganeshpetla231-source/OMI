@@ -54,4 +54,16 @@ describe("offline network guard", () => {
     expect(remoteBind.status).not.toBe(0);
     expect(remoteBind.stderr).toMatch(/ALLOW_LAN_ACCESS=true/u);
   });
+
+  test("accepts an optional Atlas URI without weakening the local primary URI rule", () => {
+    const optionalAtlas = spawnSync(process.execPath, ["-e", [
+      "process.env.NODE_ENV = 'test';",
+      "process.env.JWT_SECRET = 'test-secret';",
+      "process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/omi';",
+      "process.env.MONGODB_ATLAS_URI = 'not-a-valid-mongodb-uri';",
+      "const env = require('./config/env');",
+      "if (env.mongodbAtlasUri !== 'not-a-valid-mongodb-uri') process.exit(1);"
+    ].join(" ")], { encoding: "utf8" });
+    expect(optionalAtlas.status).toBe(0);
+  });
 });

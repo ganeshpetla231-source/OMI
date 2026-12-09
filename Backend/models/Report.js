@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 
 const questionResultSchema = new mongoose.Schema({
+  ownerId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   questionId: { type: String, required: true },
   questionIndex: { type: Number, required: true },
   question: { type: String, required: true },

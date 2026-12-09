@@ -3,12 +3,30 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { config } from './env.js';
 
+const fileWrites = new Map();
+
 async function readJson(file, fallback) {
   try {
     return JSON.parse(await fs.readFile(file, 'utf8'));
   } catch (error) {
     if (error.code === 'ENOENT') return fallback;
     throw error;
+  }
+}
+
+async function updateJson(file, fallback, update) {
+  const previous = fileWrites.get(file) || Promise.resolve();
+  const operation = previous.catch(() => {}).then(async () => {
+    const data = await readJson(file, fallback);
+    const { next, result } = await update(data);
+    await writeJson(file, next);
+    return result;
+  });
+  fileWrites.set(file, operation);
+  try {
+    return await operation;
+  } finally {
+    if (fileWrites.get(file) === operation) fileWrites.delete(file);
   }
 }
 
@@ -23,15 +41,17 @@ export function createDocumentStorage(file = path.join(config.dataDir, 'document
   const pageDataDirectory = path.join(path.dirname(file), 'document-pages');
 
   return {
-    async list() {
+    async list(ownerId) {
       const data = await readJson(file, { documents: [] });
-      return data.documents;
+      return ownerId === undefined
+        ? data.documents
+        : data.documents.filter((document) => document.ownerId === ownerId);
     },
-    async findMetadata(id) {
-      return (await this.list()).find((document) => document.id === id) || null;
+    async findMetadata(id, ownerId) {
+      return (await this.list(ownerId)).find((document) => document.id === id) || null;
     },
-    async find(id) {
-      const document = await this.findMetadata(id);
+    async find(id, ownerId) {
+      const document = await this.findMetadata(id, ownerId);
       if (!document || !document.pageFiles) return document;
 
       const directory = path.join(pageDataDirectory, document.id);
@@ -62,25 +82,44 @@ export function createDocumentStorage(file = path.join(config.dataDir, 'document
       return { ...document, chunks };
     },
     async save(document) {
-      const documents = await this.list();
-      const next = documents.filter((item) => item.id !== document.id);
-      const storedDocument = { ...document };
-      if (storedDocument.pageFiles) delete storedDocument.chunks;
-      next.push(storedDocument);
-      await writeJson(file, { documents: next });
-      return document;
+      return updateJson(file, { documents: [] }, (data) => {
+        const existing = data.documents.find((item) => item.id === document.id);
+        if (existing && existing.ownerId !== document.ownerId) {
+          throw new Error('A document with that ID belongs to another owner.');
+        }
+        const next = data.documents.filter((item) => item.id !== document.id);
+        const storedDocument = { ...document };
+        if (storedDocument.pageFiles) delete storedDocument.chunks;
+        next.push(storedDocument);
+        return { next: { documents: next }, result: document };
+      });
     },
-    async remove(id) {
-      const documents = await this.list();
-      const document = documents.find((item) => item.id === id);
-      if (!document) return null;
-      await fs.rm(path.join(pageDataDirectory, document.id), { recursive: true, force: true });
-      await writeJson(file, { documents: documents.filter((item) => item.id !== id) });
-      return document;
+    async updateCloudinary(id, ownerId, cloudinary) {
+      return updateJson(file, { documents: [] }, (data) => {
+        const index = data.documents.findIndex((document) => document.id === id && document.ownerId === ownerId);
+        if (index < 0) return { next: data, result: null };
+        data.documents[index] = { ...data.documents[index], ...cloudinary };
+        return { next: data, result: data.documents[index] };
+      });
     },
-    async savePageChunks(id, page, chunks) {
+    async remove(id, ownerId) {
+      return updateJson(file, { documents: [] }, async (data) => {
+        const document = data.documents.find((item) => item.id === id && item.ownerId === ownerId);
+        if (!document) return { next: data, result: null };
+        await fs.rm(path.join(pageDataDirectory, document.id), { recursive: true, force: true });
+        return {
+          next: { documents: data.documents.filter((item) => item.id !== id) },
+          result: document
+        };
+      });
+    },
+    async savePageChunks(id, page, chunks, ownerId) {
       if (!Number.isInteger(page) || page < 1 || !Array.isArray(chunks)) {
         throw new TypeError('Page chunk data is invalid.');
+      }
+      const document = await this.findMetadata(id, ownerId);
+      if (!document || chunks.some((chunk) => chunk.ownerId !== ownerId)) {
+        throw new Error('Page chunks must belong to their owning document.');
       }
       const directory = path.join(pageDataDirectory, id);
       await writeJson(path.join(directory, `page-${String(page).padStart(8, '0')}.json`), chunks);
@@ -88,17 +127,75 @@ export function createDocumentStorage(file = path.join(config.dataDir, 'document
   };
 }
 
-export function createInterviewStorage(file = path.join(config.dataDir, 'interviews.json')) {
+export function createSpeechStorage(file = path.join(config.dataDir, 'speech-assets.json')) {
+  return {
+    async list(ownerId) {
+      const data = await readJson(file, { assets: [] });
+      return ownerId === undefined
+        ? data.assets
+        : data.assets.filter((asset) => asset.ownerId === ownerId);
+    },
+    async save(asset) {
+      return updateJson(file, { assets: [] }, (data) => {
+        const existing = data.assets.find((item) => item.id === asset.id);
+        if (existing && existing.ownerId !== asset.ownerId) {
+          throw new Error('An audio asset with that ID belongs to another owner.');
+        }
+        const next = data.assets.filter((item) => item.id !== asset.id);
+        next.push(asset);
+        return { next: { assets: next }, result: asset };
+      });
+    },
+    async updateCloudinary(id, ownerId, cloudinary) {
+      return updateJson(file, { assets: [] }, (data) => {
+        const index = data.assets.findIndex((asset) => asset.id === id && asset.ownerId === ownerId);
+        if (index < 0) return { next: data, result: null };
+        data.assets[index] = { ...data.assets[index], ...cloudinary };
+        return { next: data, result: data.assets[index] };
+      });
+    }
+  };
+}
+
+export function createCloudinaryDeletionStorage(file = path.join(config.dataDir, 'cloudinary-deletions.json')) {
   return {
     async list() {
-      const data = await readJson(file, { interviews: [] });
-      return data.interviews;
+      const data = await readJson(file, { deletions: [] });
+      return data.deletions;
     },
-    async find(id) {
-      return (await this.list()).find((interview) => interview.id === id) || null;
+    async save(deletion) {
+      await updateJson(file, { deletions: [] }, (data) => {
+        const next = data.deletions.filter((item) => item.publicId !== deletion.publicId);
+        next.push(deletion);
+        return { next: { deletions: next }, result: undefined };
+      });
+    },
+    async remove(publicId) {
+      await updateJson(file, { deletions: [] }, (data) => ({
+        next: { deletions: data.deletions.filter((item) => item.publicId !== publicId) },
+        result: undefined
+      }));
+    }
+  };
+}
+
+export function createInterviewStorage(file = path.join(config.dataDir, 'interviews.json')) {
+  return {
+    async list(ownerId) {
+      const data = await readJson(file, { interviews: [] });
+      return ownerId === undefined
+        ? data.interviews
+        : data.interviews.filter((interview) => interview.ownerId === ownerId);
+    },
+    async find(id, ownerId) {
+      return (await this.list(ownerId)).find((interview) => interview.id === id) || null;
     },
     async save(interview) {
       const interviews = await this.list();
+      const existing = interviews.find((item) => item.id === interview.id);
+      if (existing && existing.ownerId !== interview.ownerId) {
+        throw new Error('An interview with that ID belongs to another owner.');
+      }
       const next = interviews.filter((item) => item.id !== interview.id);
       next.push(interview);
       await writeJson(file, { interviews: next });
@@ -108,4 +205,6 @@ export function createInterviewStorage(file = path.join(config.dataDir, 'intervi
 }
 
 export const documentStorage = createDocumentStorage();
+export const speechStorage = createSpeechStorage();
+export const cloudinaryDeletionStorage = createCloudinaryDeletionStorage();
 export const interviewStorage = createInterviewStorage();

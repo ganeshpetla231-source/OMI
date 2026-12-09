@@ -1,4 +1,5 @@
 import { openDB } from 'idb';
+import { GUEST_PROFILE_KEY } from '../../utils/authStorage';
 
 export const OFFLINE_DATABASE_NAME = 'talkready-offline-store';
 export const OFFLINE_DATABASE_VERSION = 3;
@@ -21,17 +22,30 @@ const legacyDatabases = [
   { name: 'talkready-question-cache', stores: ['questions', 'questionMeta'], mapping: { questionMeta: 'meta' } },
   { name: 'talkready-interview-store', stores: ['interviews', 'answers', 'answerSyncQueue'], mapping: { answerSyncQueue: 'syncQueue' } },
 ];
-const scopedStores = new Set(['interviews', 'answers', 'reports', 'notes', 'resumes', 'syncQueue', 'settings', 'guest', 'interviewerSessions']);
+const scopedStores = new Set(['questions', 'meta', 'interviews', 'answers', 'reports', 'notes', 'resumes', 'syncQueue', 'settings', 'guest', 'interviewerSessions']);
 
 const memoryStores = new Map(Object.values(STORES).map((name) => [name, new Map()]));
 let databasePromise;
-let migrationPromise;
+const migrationPromises = new Map();
 let memoryMode = false;
 let storageWarning = null;
 
-function currentScope() {
+export function getCurrentOwnerScope() {
   const guestMode = typeof localStorage !== 'undefined' && localStorage.getItem('talkready_guest_mode') === 'true';
-  if (guestMode) return 'guest';
+  if (guestMode) {
+    try {
+      const profile = JSON.parse(localStorage.getItem(GUEST_PROFILE_KEY) || 'null');
+      if (typeof profile?.guestId === 'string' && profile.guestId) return `guest:${profile.guestId}`;
+    } catch {
+      // Replace an invalid guest profile with a new local scope.
+    }
+    const guestId = globalThis.crypto.randomUUID();
+    localStorage.setItem(GUEST_PROFILE_KEY, JSON.stringify({
+      guestId,
+      createdAt: new Date().toISOString(),
+    }));
+    return `guest:${guestId}`;
+  }
   if (typeof localStorage !== 'undefined') {
     try {
       const user = JSON.parse(localStorage.getItem('talkready_user') || 'null');
@@ -111,10 +125,11 @@ async function openOfflineDatabase() {
 
 async function migrateLegacyData(database) {
   const marker = await database.get(STORES.meta, 'legacyMigrationVersion');
-  if (marker?.value === 1) return;
+  if (marker?.ownerId === getCurrentOwnerScope() && marker.value === 1) return;
 
-  if (!migrationPromise) {
-    migrationPromise = (async () => {
+  const scope = getCurrentOwnerScope();
+  if (!migrationPromises.has(scope)) {
+    const migration = (async () => {
       for (const legacy of legacyDatabases) {
         if (typeof globalThis.indexedDB.databases === 'function') {
           const knownDatabases = await globalThis.indexedDB.databases();
@@ -127,6 +142,7 @@ async function migrateLegacyData(database) {
             const targetStore = legacy.mapping[oldStoreName] || oldStoreName;
             const records = await oldDatabase.getAll(oldStoreName);
             for (const record of records) {
+              if (scopedStores.has(targetStore) && typeof record.ownerId !== 'string') continue;
               let normalized = targetStore === 'meta' && !record.key
                 ? { ...record, key: record.id }
                 : record;
@@ -141,7 +157,6 @@ async function migrateLegacyData(database) {
                   status: 'pending',
                 };
               }
-              if (scopedStores.has(targetStore)) normalized = { ...normalized, scope: currentScope() };
               if (normalized?.id || normalized?.key) await database.put(targetStore, normalized);
             }
           }
@@ -149,13 +164,19 @@ async function migrateLegacyData(database) {
           oldDatabase.close();
         }
       }
-      await database.put(STORES.meta, { key: 'legacyMigrationVersion', value: 1 });
+      await database.put(STORES.meta, {
+        key: 'legacyMigrationVersion',
+        value: 1,
+        ownerId: scope,
+        scope,
+      });
     })().catch((error) => {
-      migrationPromise = null;
+      migrationPromises.delete(scope);
       throw error;
     });
+    migrationPromises.set(scope, migration);
   }
-  await migrationPromise;
+  await migrationPromises.get(scope);
 }
 
 async function getDatabase() {
@@ -183,7 +204,7 @@ export function getStorageStatus() {
 export async function getRecord(storeName, key) {
   return run(storeName, async (database, selectedStore) => {
     const record = database instanceof Map ? database.get(key) : await database.get(selectedStore, key);
-    return scopedStores.has(storeName) && record && record.scope !== currentScope() ? undefined : record;
+    return scopedStores.has(storeName) && record && record.ownerId !== getCurrentOwnerScope() ? undefined : record;
   });
 }
 
@@ -191,14 +212,17 @@ export async function getAllRecords(storeName) {
   return run(storeName, async (database, selectedStore) => {
     const records = database instanceof Map ? [...database.values()] : await database.getAll(selectedStore);
     return scopedStores.has(storeName)
-      ? records.filter((record) => record.scope === currentScope())
+      ? records.filter((record) => record.ownerId === getCurrentOwnerScope())
       : records;
   });
 }
 
 export async function putRecord(storeName, record) {
   return run(storeName, async (database, selectedStore) => {
-    const scopedRecord = scopedStores.has(storeName) ? { ...record, scope: currentScope() } : record;
+    const ownerId = getCurrentOwnerScope();
+    const scopedRecord = scopedStores.has(storeName)
+      ? { ...record, ownerId, scope: ownerId }
+      : record;
     if (database instanceof Map) {
       const key = scopedRecord.id ?? scopedRecord.key;
       if (key === undefined) throw new Error(`A key is required to save a record in ${storeName}.`);
@@ -214,12 +238,12 @@ export async function deleteRecord(storeName, key) {
   return run(storeName, async (database, selectedStore) => {
     if (database instanceof Map) {
       const record = database.get(key);
-      if (scopedStores.has(storeName) && record?.scope !== currentScope()) return false;
+      if (scopedStores.has(storeName) && record?.ownerId !== getCurrentOwnerScope()) return false;
       return database.delete(key);
     }
     if (scopedStores.has(storeName)) {
       const record = await database.get(selectedStore, key);
-      if (record && record.scope !== currentScope()) return false;
+      if (record && record.ownerId !== getCurrentOwnerScope()) return false;
     }
     return database.delete(selectedStore, key);
   });

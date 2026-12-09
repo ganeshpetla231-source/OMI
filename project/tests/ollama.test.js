@@ -56,6 +56,34 @@ test('ordinary streamed content without thinking markers is preserved', async ()
   assert.equal(requestBody.think, false);
 });
 
+test('unloads only requested running models and keeps unrelated Ollama models loaded', async () => {
+  const requests = [];
+  const fetchImpl = async (url, options = {}) => {
+    requests.push({ url, options });
+    if (url.endsWith('/api/ps')) {
+      return new Response(JSON.stringify({
+        models: [
+          { name: 'qwen3:4b' },
+          { name: 'qwen2.5vl:3b' },
+          { name: 'user-local-model:latest' }
+        ]
+      }));
+    }
+    return new Response(JSON.stringify({ done: true }));
+  };
+  const client = createOllamaClient({ baseUrl: 'http://127.0.0.1:11434', fetchImpl });
+
+  await client.unloadModels(['qwen3:4b']);
+
+  assert.equal(requests.filter(({ url }) => url.endsWith('/api/generate')).length, 1);
+  assert.deepEqual(JSON.parse(requests[1].options.body), {
+    model: 'qwen3:4b',
+    prompt: '',
+    stream: false,
+    keep_alive: 0
+  });
+});
+
 test('structured streaming emits only the decoded answer field', async () => {
   let requestBody;
   const fetchImpl = async (url, options) => {

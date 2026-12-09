@@ -26,6 +26,7 @@ async function upsertReport(userId, interviewId) {
     const answer = byQuestion.get(String(snapshot.questionId));
     const evaluation = answer?.evaluation || {};
     return {
+      ownerId: userId,
       questionId: snapshot.questionId,
       questionIndex: index,
       question: snapshot.text,

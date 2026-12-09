@@ -263,7 +263,10 @@ async function generateQuestions({
   coveredTopics = [],
   questionNumber = 1
 }) {
-  const filter = { isActive: true };
+  const filter = {
+    isActive: true,
+    ownerId: userId
+  };
   if (category) filter.category = category;
   if (difficulty) {
     filter.difficulty = {
@@ -284,12 +287,17 @@ async function generateQuestions({
     !excludedTextSet.has(normalizeQuestionText(item.text))
   ));
 
-  const [preferred, bankResult] = await Promise.all([
-    preferredQuestionId && mongoose.isValidObjectId(preferredQuestionId)
-      ? Question.findOne({ ...filter, _id: preferredQuestionId })
-      : null,
-    Question.find(filter).limit(Math.max(count * 3, 200))
-  ]);
+  let preferred = null;
+  if (preferredQuestionId) {
+    if (!mongoose.isValidObjectId(preferredQuestionId)) throw new ApiError(404, "Question not found");
+    preferred = await Question.findOne({
+      _id: preferredQuestionId,
+      isActive: true,
+      ownerId: userId
+    });
+    if (!preferred) throw new ApiError(404, "Question not found");
+  }
+  const bankResult = await Question.find(filter).limit(Math.max(count * 3, 200));
   let bank = bankResult;
   if (!hasUnusedQuestionText(bank) && filter.jobRole) {
     delete filter.jobRole;

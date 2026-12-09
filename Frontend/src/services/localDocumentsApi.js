@@ -1,7 +1,7 @@
-import { localSpeechApiBase } from './localSpeechApi';
+import { localServiceRequest, localSpeechApiBase } from './localSpeechApi';
 
 export async function listLocalDocuments() {
-  const response = await fetch(`${localSpeechApiBase}/documents`);
+  const response = await localServiceRequest(`${localSpeechApiBase}/documents`);
   let result;
   try {
     result = await response.json();
@@ -18,7 +18,7 @@ export async function listLocalDocuments() {
 export async function uploadLocalDocument(file) {
   const form = new FormData();
   form.append('pdf', file, file.name);
-  const response = await fetch(`${localSpeechApiBase}/documents/upload`, {
+  const response = await localServiceRequest(`${localSpeechApiBase}/documents/upload`, {
     method: 'POST',
     body: form,
   });
@@ -38,7 +38,7 @@ export async function uploadLocalDocument(file) {
 }
 
 export async function deleteAllLocalDocuments() {
-  const response = await fetch(`${localSpeechApiBase}/documents`, { method: 'DELETE' });
+  const response = await localServiceRequest(`${localSpeechApiBase}/documents`, { method: 'DELETE' });
   let result;
   try {
     result = await response.json();

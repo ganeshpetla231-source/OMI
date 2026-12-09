@@ -1,7 +1,7 @@
 import { getAllRecords, getRecord, putRecord, deleteRecord } from './db';
 import { listLocalQuestions, randomLocalQuestions } from './localQuestions';
 import { generateQuestionsFromNote, generateQuestionsFromResume } from './notesProcessor';
-import { localSpeechApiBase } from '../localSpeechApi';
+import { localServiceRequest, localSpeechApiBase } from '../localSpeechApi';
 
 const RECENT_SESSION_LIMIT = 12;
 const RECENT_QUESTION_LIMIT = 100;
@@ -189,7 +189,7 @@ async function requestLocalCommunicationQuestion({
     if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
       options.signal = AbortSignal.timeout(45000);
     }
-    response = await globalThis.fetch(`${localSpeechApiBase}/questions/generate`, options);
+    response = await localServiceRequest(`${localSpeechApiBase}/questions/generate`, options);
   } catch {
     return null;
   }

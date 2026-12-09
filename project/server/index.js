@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
 import { config } from './env.js';
+import { cloudinarySync } from './cloudinarySync.js';
 
 const app = createApp();
 async function start() {
@@ -15,6 +16,7 @@ async function start() {
     void app.locals.documentProcessor.recover().catch((error) => {
       console.error('Could not resume queued PDF processing:', error);
     });
+    cloudinarySync.start();
   });
   server.requestTimeout = 2 * 60 * 60 * 1000;
 }

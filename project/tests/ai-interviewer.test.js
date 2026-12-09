@@ -73,15 +73,23 @@ test('model listing prefers the installed custom model and exposes an available 
   });
 });
 
-test('video questions use an installed vision model and send the sampled images to Ollama', async () => {
+test('video questions use an installed vision model and send one key frame to Ollama', async () => {
   let promptMessages;
   let selectedModel;
+  let sentOptions;
+  let releasedModels;
+  let warmupCalls = 0;
   const interviewer = createAIInterviewer({
     ollama: {
-      listModels: async () => ['qwen3:4b', 'qwen2.5vl:3b'],
+      chatModel: 'qwen3:4b',
+      embeddingModel: 'nomic-embed-text',
+      listModels: async () => ['qwen3:4b', 'nomic-embed-text:latest', 'qwen2.5vl:3b'],
+      unloadModels: async (models) => { releasedModels = models; },
+      chat: async () => { warmupCalls += 1; return 'Ready'; },
       streamChat: async (messages, onToken, options) => {
         promptMessages = messages;
         selectedModel = options.model;
+        sentOptions = options;
         onToken('A character is visible.');
       },
     },
@@ -101,7 +109,43 @@ test('video questions use an installed vision model and send the sampled images 
     content: 'Interview me about this clip.',
     images: ['AQID'],
   });
-  assert.match(promptMessages[0].content, /frames sampled from a local video/u);
+  assert.equal(sentOptions.options.num_ctx, 8192);
+  assert.deepEqual(releasedModels, ['qwen3:4b', 'nomic-embed-text:latest']);
+  assert.equal(warmupCalls, 0);
+  assert.match(promptMessages[0].content, /one representative frame sampled from a local video/u);
+  assert.match(promptMessages[0].content, /not the full clip or its audio/u);
+  assert.match(response.body, /event: done/u);
+});
+
+test('video requests allow extra time for vision-model image processing', async () => {
+  const interviewer = createAIInterviewer({
+    ollama: {
+      listModels: async () => ['qwen2.5vl:3b'],
+      streamChat: async (_messages, onToken, { signal }) => {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            onToken('I can see the video frames.');
+            resolve();
+          }, 30);
+          signal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new Error('aborted'));
+          }, { once: true });
+        });
+      },
+    },
+    fallbackFirstTokenTimeoutMs: 10,
+    videoFirstTokenTimeoutMs: 60,
+  });
+  const response = new MockResponse();
+
+  await interviewer.stream({
+    message: 'Describe this video.',
+    mode: 'doubt',
+    context: { videoFrames: ['AQID'] },
+  }, response);
+
+  assert.match(response.body, /I can see the video frames/u);
   assert.match(response.body, /event: done/u);
 });
 
@@ -253,6 +297,7 @@ test('bounds prompt history and skips question-bank retrieval when answering a p
   assert.doesNotMatch(promptMessages[0].content, /Asked question 93/u);
   assert.equal(embeddingCalls, 0);
   assert.equal(sentOptions.options.num_predict, 128);
+  assert.equal(sentOptions.options.num_ctx, 4096);
   assert.match(response.body, /event: done/u);
 });
 

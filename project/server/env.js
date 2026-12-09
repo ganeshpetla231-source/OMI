@@ -45,7 +45,12 @@ export const config = {
   clientBuildDir: path.join(projectRoot, 'client', 'dist'),
   port: Number(process.env.PORT || 4174),
   ollamaBaseUrl: ollamaUrl.origin,
-  chatModel: process.env.OLLAMA_CHAT_MODEL || 'qwen3:4b',
+  chatModel: process.env.MODEL_EN || process.env.OLLAMA_CHAT_MODEL || 'qwen3:4b',
+  languageModels: {
+    en: process.env.MODEL_EN || process.env.OLLAMA_CHAT_MODEL || 'qwen3:4b',
+    te: process.env.MODEL_TE || 'gemma3:4b',
+    hi: process.env.MODEL_HI || 'gemma3:4b'
+  },
   interviewerModel: process.env.INTERVIEWER_MODEL || process.env.OLLAMA_CHAT_MODEL || 'qwen3:4b',
   interviewerFallbackModel: process.env.INTERVIEWER_FALLBACK_MODEL || 'qwen2.5:3b',
   embeddingModel: process.env.OLLAMA_EMBED_MODEL || 'nomic-embed-text',
@@ -55,6 +60,20 @@ export const config = {
   whisperExecutable: path.resolve(projectRoot, process.env.WHISPER_EXECUTABLE || 'runtime/whisper/whisper-cli.exe'),
   whisperModel: path.resolve(projectRoot, process.env.WHISPER_MODEL || 'runtime/models/ggml-base.bin'),
   piperExecutable: path.resolve(projectRoot, process.env.PIPER_EXECUTABLE || 'runtime/piper-venv/Scripts/piper.exe'),
-  piperVoiceModel: path.resolve(projectRoot, process.env.PIPER_VOICE_MODEL || 'runtime/voices/en_US-ljspeech-medium.onnx'),
-  piperVoiceConfig: path.resolve(projectRoot, process.env.PIPER_VOICE_CONFIG || 'runtime/voices/en_US-ljspeech-medium.onnx.json')
+  piperVoiceModel: path.resolve(projectRoot, process.env.PIPER_VOICE_MODEL || 'runtime/voices/en_US-ryan-medium.onnx'),
+  piperVoiceConfig: path.resolve(projectRoot, process.env.PIPER_VOICE_CONFIG || 'runtime/voices/en_US-ryan-medium.onnx.json'),
+  piperVoices: {
+    en: {
+      model: path.resolve(projectRoot, process.env.PIPER_VOICE_MODEL || 'runtime/voices/en_US-ryan-medium.onnx'),
+      config: path.resolve(projectRoot, process.env.PIPER_VOICE_CONFIG || 'runtime/voices/en_US-ryan-medium.onnx.json')
+    },
+    te: {
+      model: path.resolve(projectRoot, process.env.PIPER_TELUGU_VOICE_MODEL || 'runtime/voices/te_IN-venkatesh-medium.onnx'),
+      config: path.resolve(projectRoot, process.env.PIPER_TELUGU_VOICE_CONFIG || 'runtime/voices/te_IN-venkatesh-medium.onnx.json')
+    },
+    hi: {
+      model: path.resolve(projectRoot, process.env.PIPER_HINDI_VOICE_MODEL || 'runtime/voices/hi_IN-rohan-medium.onnx'),
+      config: path.resolve(projectRoot, process.env.PIPER_HINDI_VOICE_CONFIG || 'runtime/voices/hi_IN-rohan-medium.onnx.json')
+    }
+  }
 };

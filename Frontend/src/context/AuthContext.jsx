@@ -112,7 +112,8 @@ export function AuthProvider({ children }) {
         if (!active) return;
         if (error.status === 401) {
           expireSession();
-        } else if ((error.code === 'NETWORK_ERROR' || error.status >= 500) && getStoredUser() && getStoredToken()) {
+        } else if ((error.code === 'NETWORK_ERROR' || error.status === 429 || error.status >= 500) && getStoredUser() && getStoredToken()) {
+          // The API is unreachable or briefly busy: keep the saved session instead of blocking the app.
           setUser(getStoredUser());
           setToken(getStoredToken());
           setRestoreError(null);
@@ -171,7 +172,12 @@ export function AuthProvider({ children }) {
     if (logoutError) {
     toast.error(t('auth.logoutFailed'));
     }
-    navigate(ROUTES.LOGIN, { replace: true });
+    // A guest never signed in, so leaving guest mode returns to the home page, not the sign-in form.
+    if (isGuest) {
+      navigate(ROUTES.HOME, { replace: true, state: { skipIntro: true } });
+    } else {
+      navigate(ROUTES.LOGIN, { replace: true });
+    }
   }, [isGuest, navigate, t, toast]);
 
   const continueAsGuest = useCallback(() => {

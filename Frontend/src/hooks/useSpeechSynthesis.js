@@ -18,7 +18,7 @@ export function useSpeechSynthesis({ language = 'en', rate = 1 } = {}) {
   const [error, setError] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
   const supported = supportsSpeechSynthesis();
-  const voiceAvailable = supported && language === 'en';
+  const voiceAvailable = supported && ['en', 'te', 'hi'].includes(language);
 
   const stopAudioMonitor = useCallback(() => {
     if (analyserFrameRef.current !== null) cancelAnimationFrame(analyserFrameRef.current);
@@ -113,7 +113,7 @@ export function useSpeechSynthesis({ language = 'en', rate = 1 } = {}) {
     }
     if (!voiceAvailable) {
       setError('voiceUnavailable');
-      setErrorMessage('The installed local Piper voice is English only. Choose English or use text mode.');
+      setErrorMessage('A local Piper voice is not installed for the selected language. Use text mode or install its voice.');
       return false;
     }
 
@@ -122,7 +122,7 @@ export function useSpeechSynthesis({ language = 'en', rate = 1 } = {}) {
     controllerRef.current = controller;
     setPreparing(true);
     try {
-      const audioBlob = await synthesizeLocalSpeech(String(text || ''), controller.signal);
+      const audioBlob = await synthesizeLocalSpeech(String(text || ''), controller.signal, language);
       if (playbackId !== playbackIdRef.current) return false;
       const objectUrl = URL.createObjectURL(audioBlob);
       objectUrlRef.current = objectUrl;
@@ -175,7 +175,7 @@ export function useSpeechSynthesis({ language = 'en', rate = 1 } = {}) {
       setErrorMessage(synthesisError.message || 'Local Piper speech synthesis failed.');
       return false;
     }
-  }, [cancel, monitorAudio, rate, stopAudioMonitor, supported, voiceAvailable]);
+  }, [cancel, language, monitorAudio, rate, stopAudioMonitor, supported, voiceAvailable]);
 
   const pause = useCallback(() => audioRef.current?.pause(), []);
   const resume = useCallback(() => {

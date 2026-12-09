@@ -3,6 +3,7 @@ import { useTranslation } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { ROUTES } from '../../config/routes';
 import { ThemeToggle } from './ThemeToggle';
+import { LanguageSelector } from './LanguageSelector';
 
 export function Navbar() {
   const { t } = useTranslation();
@@ -27,6 +28,7 @@ export function Navbar() {
               </Link>
             </>
           )}
+          <LanguageSelector />
           <ThemeToggle />
         </nav>
       </div>

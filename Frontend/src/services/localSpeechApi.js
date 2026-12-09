@@ -48,11 +48,11 @@ export async function transcribeRecordedAudio(blob, { language = 'auto', prompt 
   return result.transcript.trim();
 }
 
-export async function synthesizeLocalSpeech(text, signal) {
+export async function synthesizeLocalSpeech(text, signal, language = 'en') {
   const response = await localServiceRequest(`${localSpeechApiBase}/speech/synthesize`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, language }),
     signal,
   });
   if (!response.ok) throw await responseError(response);

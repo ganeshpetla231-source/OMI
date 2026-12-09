@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { uploadPdf } from './uploadPdf.js';
 
 async function api(path, options) {
@@ -84,6 +84,12 @@ async function convertAudioBlobToWav(blob) {
 
 export default function App() {
   const inputRef = useRef(null);
+  const [language, setLanguage] = useState(() => {
+    const queryLanguage = new URLSearchParams(window.location.search).get('language');
+    const storedLanguage = localStorage.getItem('talkready_language');
+    return ['en', 'te', 'hi'].includes(queryLanguage) ? queryLanguage
+      : ['en', 'te', 'hi'].includes(storedLanguage) ? storedLanguage : 'en';
+  });
   const [health, setHealth] = useState(null);
   const [documents, setDocuments] = useState([]);
   const [interviews, setInterviews] = useState([]);
@@ -107,6 +113,47 @@ export default function App() {
   const [deletingDocumentId, setDeletingDocumentId] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  const changeLanguage = useCallback(async (nextLanguage) => {
+    if (!['en', 'te', 'hi'].includes(nextLanguage) || nextLanguage === language) return;
+    setError('');
+    try {
+      if (interview) {
+        const translatedSession = await api(`/interviews/${interview.id}/language`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ language: nextLanguage })
+        });
+        setInterview(translatedSession);
+        setSuccess(translatedSession.notice || '');
+        const lastTurn = translatedSession.turns?.at(-1);
+        setFeedback(lastTurn ? { ...lastTurn.feedback, responseTimeMs: lastTurn.responseTimeMs } : null);
+        if (translatedSession.status === 'completed') {
+          setReport(await api(`/interviews/${interview.id}/report`));
+        }
+      }
+      setLanguage(nextLanguage);
+      localStorage.setItem('talkready_language', nextLanguage);
+      if (window.parent !== window) {
+        window.parent.postMessage({ type: 'omi-language-changed', language: nextLanguage }, '*');
+      }
+    } catch (cause) {
+      setError(cause.message);
+    }
+  }, [interview, language]);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+
+  useEffect(() => {
+    function receiveLanguage(event) {
+      if (event.source !== window.parent || event.data?.type !== 'omi-language') return;
+      void changeLanguage(event.data.language);
+    }
+    window.addEventListener('message', receiveLanguage);
+    return () => window.removeEventListener('message', receiveLanguage);
+  }, [changeLanguage]);
 
   async function refresh() {
     const [status, library, history] = await Promise.all([
@@ -213,6 +260,7 @@ export default function App() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           question: question.trim(),
+          language,
           ...(selectedDocument ? { documentId: selectedDocument } : {})
         })
       });
@@ -236,7 +284,7 @@ export default function App() {
           if (!eventName || !dataLine) continue;
           const data = JSON.parse(dataLine);
           if (eventName === 'token') setAnswer((current) => current + data.text);
-          if (eventName === 'notice') setAnswer((current) => `${current}${data.text}\n\n`);
+          if (eventName === 'notice') setSuccess(data.text || '');
           if (eventName === 'sources') setAnswerPages(data.pages || []);
           if (eventName === 'error') throw new Error(data.message);
         }
@@ -262,11 +310,13 @@ export default function App() {
         body: JSON.stringify({
           topic,
           difficulty,
+          language,
           ...(selectedInterviewDocument ? { documentId: selectedInterviewDocument } : {})
         })
       });
       setInterview(session);
       setInterviewAnswer('');
+      setSuccess(session.notice || '');
       await refresh();
     } catch (cause) {
       setError(cause.message);
@@ -290,6 +340,7 @@ export default function App() {
         })
       });
       setFeedback({ ...result.feedback, responseTimeMs: result.responseTimeMs });
+      setSuccess(result.notice || '');
       setInterviewAnswer('');
       if (result.finished) {
         setInterview((current) => ({ ...current, status: 'completed', currentQuestion: '' }));
@@ -328,6 +379,7 @@ export default function App() {
         round: result.round
       }));
       setInterviewAnswer('');
+      setSuccess(result.notice || '');
       await refresh();
     } catch (cause) {
       setError(cause.message);
@@ -399,6 +451,18 @@ export default function App() {
           <span className="status-dot" />
           {health?.ollama === 'offline' ? 'Ollama offline' : ollamaReady ? 'Local models ready' : 'Checking local models'}
         </div>
+        <label className="language-choice">
+          <span className="visually-hidden">Language</span>
+          <select
+            aria-label="Language"
+            value={language}
+            onChange={(event) => { void changeLanguage(event.target.value); }}
+          >
+            <option value="en">English</option>
+            <option value="te">తెలుగు</option>
+            <option value="hi">हिन्दी</option>
+          </select>
+        </label>
       </header>
 
       <div className="page">
@@ -603,8 +667,9 @@ export default function App() {
                 <>
                   <div className="interview-question">{interview.currentQuestion}</div>
                   <QuestionAudio
-                    key={interview.questionIndex}
+                    key={`${interview.questionIndex}-${interview.language || language}`}
                     text={interview.currentQuestion}
+                    language={interview.language || language}
                     disabled={interviewBusy || voiceBusy}
                   />
                   {feedback && <Feedback feedback={feedback} sourcePages={interview.sourcePages} />}
@@ -615,6 +680,7 @@ export default function App() {
                       <label className="field-label" htmlFor="interview-answer">Your answer</label>
                       {!interview.pendingTurn && (
                         <VoiceControls
+                          language={interview.language || language}
                           disabled={interviewBusy}
                           onBusyChange={setVoiceBusy}
                           onTranscript={setInterviewAnswer}
@@ -754,7 +820,7 @@ function InterviewReport({ report }) {
   );
 }
 
-function VoiceControls({ disabled, onBusyChange, onTranscript }) {
+function VoiceControls({ language = 'en', disabled, onBusyChange, onTranscript }) {
   const recorderRef = useRef(null);
   const streamRef = useRef(null);
   const chunksRef = useRef([]);
@@ -811,6 +877,7 @@ function VoiceControls({ disabled, onBusyChange, onTranscript }) {
     }
     const form = new FormData();
     form.append('audio', wav, 'voice-segment.wav');
+    form.append('language', language);
     const response = await fetch('/api/speech/transcribe', { method: 'POST', body: form });
     let data;
     try {
@@ -935,7 +1002,7 @@ function VoiceControls({ disabled, onBusyChange, onTranscript }) {
   );
 }
 
-function QuestionAudio({ text, disabled }) {
+function QuestionAudio({ text, language = 'en', disabled }) {
   const audioRef = useRef(null);
   const audioUrlRef = useRef('');
   const [loading, setLoading] = useState(false);
@@ -962,7 +1029,7 @@ function QuestionAudio({ text, disabled }) {
         const response = await fetch('/api/speech/synthesize', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ text })
+          body: JSON.stringify({ text, language })
         });
         if (!response.ok) {
           let data;

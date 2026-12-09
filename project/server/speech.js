@@ -5,13 +5,14 @@ import path from 'node:path';
 import { AppError } from './errors.js';
 import { config } from './env.js';
 
-function runCommand(executable, args, { input = '', timeoutMs, errorCode, label }) {
+function runCommand(executable, args, { input = '', timeoutMs, errorCode, label, env }) {
   return new Promise((resolve, reject) => {
     let child;
     try {
       child = spawn(executable, args, {
         cwd: config.projectRoot,
         windowsHide: true,
+        ...(env ? { env: { ...process.env, ...env } } : {}),
         stdio: ['pipe', 'pipe', 'pipe']
       });
     } catch (error) {
@@ -59,7 +60,7 @@ function runCommand(executable, args, { input = '', timeoutMs, errorCode, label 
         finish(new AppError(502, errorCode, `Could not send input to local ${label}: ${error.message}`));
       }
     });
-    child.stdin.end(input);
+    child.stdin.end(input, 'utf8');
   });
 }
 
@@ -101,8 +102,28 @@ export function createSpeechService({
   whisperModel = config.whisperModel,
   piperExecutable = config.piperExecutable,
   piperVoiceModel = config.piperVoiceModel,
-  piperVoiceConfig = config.piperVoiceConfig
+  piperVoiceConfig = config.piperVoiceConfig,
+  piperVoices = config.piperVoices
 } = {}) {
+  const voices = {
+    ...piperVoices,
+    en: { model: piperVoiceModel, config: piperVoiceConfig }
+  };
+  async function voiceCapabilities() {
+    return Object.fromEntries(await Promise.all(Object.entries(voices).map(async ([language, voice]) => {
+      const available = await Promise.all([voice.model, voice.config].map(async (filePath) => {
+        try {
+          await fs.access(filePath);
+          return true;
+        } catch (error) {
+          if (error.code === 'ENOENT') return false;
+          throw error;
+        }
+      }));
+      return [language, available.every(Boolean)];
+    })));
+  }
+
   return {
     async capabilities() {
       const available = async (filePath) => {
@@ -114,16 +135,17 @@ export function createSpeechService({
           throw error;
         }
       };
-      const [whisperBinary, whisperModelFile, piperBinary, voiceModel, voiceConfig] = await Promise.all([
+      const [whisperBinary, whisperModelFile, piperBinary, availableVoices] = await Promise.all([
         available(whisperExecutable),
         available(whisperModel),
         available(piperExecutable),
-        available(piperVoiceModel),
-        available(piperVoiceConfig)
+        voiceCapabilities()
       ]);
       return {
         transcription: whisperBinary && whisperModelFile,
-        synthesis: piperBinary && voiceModel && voiceConfig
+        synthesis: piperBinary && availableVoices.en,
+        voices: Object.fromEntries(Object.entries(availableVoices)
+          .map(([language, voiceAvailable]) => [language, piperBinary && voiceAvailable]))
       };
     },
 
@@ -156,24 +178,30 @@ export function createSpeechService({
       return transcript;
     },
 
-    async synthesize(text) {
+    async synthesize(text, { language = 'en' } = {}) {
+      const languageCode = whisperLanguage(language);
+      if (!['en', 'te', 'hi'].includes(languageCode)) {
+        throw new AppError(400, 'UNSUPPORTED_SPEECH_LANGUAGE', 'Choose English, Telugu, or Hindi for speech output.');
+      }
+      const voice = voices[languageCode];
       await Promise.all([
         requireAsset(piperExecutable, 'Piper executable', 'PIPER_NOT_INSTALLED'),
-        requireAsset(piperVoiceModel, 'Piper voice model', 'PIPER_VOICE_MISSING'),
-        requireAsset(piperVoiceConfig, 'Piper voice configuration', 'PIPER_VOICE_CONFIG_MISSING')
+        requireAsset(voice.model, `${languageCode} Piper voice model`, 'PIPER_VOICE_MISSING'),
+        requireAsset(voice.config, `${languageCode} Piper voice configuration`, 'PIPER_VOICE_CONFIG_MISSING')
       ]);
       const outputDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'omi-piper-'));
       const outputPath = path.join(outputDirectory, 'question.wav');
       try {
         await runCommand(piperExecutable, [
-          '--model', piperVoiceModel,
-          '--config', piperVoiceConfig,
+          '--model', voice.model,
+          '--config', voice.config,
           '--output_file', outputPath
         ], {
           input: `${text}\n`,
           timeoutMs: 60000,
           errorCode: 'SYNTHESIS_FAILED',
-          label: 'Piper speech synthesis'
+          label: 'Piper speech synthesis',
+          env: { PYTHONIOENCODING: 'utf-8' }
         });
         const audio = await fs.readFile(outputPath);
         if (audio.length < 44 || audio.toString('ascii', 0, 4) !== 'RIFF' || audio.toString('ascii', 8, 12) !== 'WAVE') {

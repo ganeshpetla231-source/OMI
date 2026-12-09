@@ -7,7 +7,7 @@ import { GuestBanner } from '../components/layout/GuestBanner';
 export function PublicLayout({ children }) {
   const { t } = useTranslation();
   return (
-    <div className="flex min-h-screen flex-col bg-transparent text-slate-900 dark:text-slate-100">
+    <div className="omi-photo-layout flex min-h-screen flex-col bg-transparent text-slate-900 dark:text-slate-100">
       <OfflineBanner />
       <GuestBanner />
       <Navbar />

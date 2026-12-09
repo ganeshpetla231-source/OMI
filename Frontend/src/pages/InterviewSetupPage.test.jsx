@@ -116,6 +116,19 @@ describe('InterviewSetupPage', () => {
     expect(screen.getByRole('checkbox', { name: 'Hash maps' })).toBeChecked();
   });
 
+  it('briefly highlights a newly selected topic', async () => {
+    renderSetup();
+    const coding = screen.getByRole('button', { name: /Coding/ });
+
+    expect(coding).not.toHaveClass('glass-topic-choice--pulse');
+    fireEvent.click(coding);
+
+    await waitFor(() => {
+      expect(coding).toHaveAttribute('aria-pressed', 'true');
+      expect(coding).toHaveClass('glass-topic-choice--pulse');
+    });
+  });
+
   it('prefills defaults from saved settings when no route, draft, or profile preferences exist', async () => {
     settingsApi.get.mockResolvedValue({
       interviewPreferences: {
@@ -133,6 +146,15 @@ describe('InterviewSetupPage', () => {
     expect(await screen.findByLabelText('Hindi')).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText('Unlimited — end the interview when you’re ready')).toBeInTheDocument();
+  });
+
+  it('moves focus to the new step heading when continuing setup', async () => {
+    renderSetup();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+
+    const preferencesHeading = await screen.findByRole('heading', { name: 'Choose your practice preferences' });
+    await waitFor(() => expect(preferencesHeading).toHaveFocus());
   });
 
   it('allows the generator to create questions when the selected category has no bank entries', async () => {

@@ -35,6 +35,11 @@ export function ReportProgressChart() {
 
   const points = data?.points || [];
   const improvement = Number(data?.improvement) || 0;
+  const latestScore = Number(points.at(-1)?.total);
+  const previousScore = Number(points.at(-2)?.total);
+  const improvementPercent = Number.isFinite(latestScore) && Number.isFinite(previousScore) && previousScore > 0
+    ? Math.round(((latestScore - previousScore) / previousScore) * 100)
+    : null;
 
   return (
     <Card>
@@ -64,6 +69,11 @@ export function ReportProgressChart() {
             {improvement > 0 ? t('reports.improvementUp', { score: improvement })
               : improvement < 0 ? t('reports.improvementDown', { score: Math.abs(improvement) })
                 : t('reports.noImprovement')}
+          </p>
+          <p className="mt-1 text-sm font-medium text-primary">
+            {improvementPercent === null
+              ? t('reports.improvementPercentUnavailable')
+              : t('reports.overallImprovement', { percentage: `${improvementPercent > 0 ? '+' : ''}${improvementPercent}` })}
           </p>
           <div className="mt-4 grid gap-6 xl:grid-cols-2">
             <div role="img" aria-label={t('reports.averageChartLabel')}>

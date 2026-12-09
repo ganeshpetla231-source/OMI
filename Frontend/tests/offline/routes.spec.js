@@ -16,6 +16,8 @@ const appRoutes = [
   '/reports/progress',
   '/reports/compare',
   '/reports/sample',
+  '/feedback',
+  '/help',
   '/profile',
   '/settings',
   '/admin',
@@ -52,4 +54,29 @@ test('all app routes load without attempting a non-loopback browser request', as
 
   expect(blockedRequests).toEqual([]);
   expect(pageErrors).toEqual([]);
+});
+
+test('new destinations work in the mobile drawer and the desktop sidebar collapses', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/login');
+  await page.getByRole('button', { name: 'Continue as guest' }).click();
+  await page.goto('/dashboard');
+
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Application navigation' });
+  await expect(drawer.getByRole('link', { name: 'AI feedback' })).toBeVisible();
+  await drawer.getByRole('link', { name: 'AI feedback' }).click();
+  await expect(page).toHaveURL(/\/feedback$/u);
+  await expect(page.getByRole('heading', { name: 'AI feedback' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Application navigation' })
+    .getByRole('link', { name: 'Help & support' }).click();
+  await expect(page).toHaveURL(/\/help$/u);
+  await expect(page.getByRole('heading', { name: 'Help & support' })).toBeVisible();
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await expect(page.locator('#desktop-navigation')).toHaveClass(/w-20/u);
+  await expect(page.getByRole('link', { name: 'My notes' })).toHaveAttribute('title', 'My notes');
 });

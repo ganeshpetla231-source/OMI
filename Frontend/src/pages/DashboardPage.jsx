@@ -45,7 +45,7 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <main className="mx-auto max-w-7xl">
       <WelcomeHeader name={user?.name} />
       {!dashboard.stats.loading && !dashboard.stats.error && !hasInterviews && (
         <Card className="mb-6">
@@ -72,6 +72,6 @@ export default function DashboardPage() {
       <div className="mt-6">
         <QuickActions availableRoutes={[ROUTES.INTERVIEW_SETUP, ROUTES.QUESTION_BANK, ROUTES.NOTES, ROUTES.RESUME, ROUTES.REPORTS, ROUTES.PRACTICE]} />
       </div>
-    </div>
+    </main>
   );
 }

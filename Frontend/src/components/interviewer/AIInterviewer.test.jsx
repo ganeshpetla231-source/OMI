@@ -41,6 +41,7 @@ const mocks = vi.hoisted(() => {
     uploadLocalDocument: vi.fn(),
     openInterviewer: vi.fn(),
     closeInterviewer: vi.fn(),
+    panelOpen: true,
     useSpeechRecognition: vi.fn(() => ({
       supported: true,
       listening: false,
@@ -56,6 +57,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('../../context/LanguageContext', () => ({
   useTranslation: () => ({
     t: (key) => ({
+      'aiInterviewer.open': 'Ask OMI AI',
       'aiInterviewer.mode': 'Mode',
       'aiInterviewer.skill': 'Skill or topic',
       'aiInterviewer.role': 'Role',
@@ -82,7 +84,7 @@ vi.mock('../../context/LanguageContext', () => ({
 }));
 vi.mock('../../context/AIInterviewerContext', () => ({
   useAIInterviewerPanel: () => ({
-    open: true,
+    open: mocks.panelOpen,
     launchOptions: { id: 0 },
     openInterviewer: mocks.openInterviewer,
     closeInterviewer: mocks.closeInterviewer,
@@ -122,6 +124,7 @@ async function loadStage(container) {
 describe('AIInterviewer stage selections', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.panelOpen = true;
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
     mocks.interviewer.messages = [];
@@ -135,6 +138,15 @@ describe('AIInterviewer stage selections', () => {
     mocks.sendMessage.mockImplementation(async (_message, _context, { onSentence }) => {
       onSentence('Here is what will happen next.');
     });
+  });
+
+  it('keeps the launcher fixed to the viewport outside scrolling containers', () => {
+    mocks.panelOpen = false;
+    renderInterviewer();
+
+    const launcher = screen.getByRole('button', { name: 'Ask OMI AI' });
+    expect(launcher).toHaveClass('ai-interviewer-launcher');
+    expect(launcher.parentElement).toBe(document.body);
   });
 
   afterEach(() => {

@@ -16,6 +16,8 @@ export const ROUTES = Object.freeze({
   REPORT_PROGRESS: '/reports/progress',
   REPORT_COMPARE: '/reports/compare',
   REPORT_DETAIL: '/reports/:id',
+  AI_FEEDBACK: '/feedback',
+  HELP: '/help',
   PROFILE: '/profile',
   SETTINGS: '/settings',
   ADMIN: '/admin',

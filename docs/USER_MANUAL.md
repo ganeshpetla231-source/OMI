@@ -9,6 +9,12 @@
 5. Answer the question, submit it, and finish the interview. The result screen links to detailed results and explains the evaluation method.
 6. Open Reports to review scores, answer feedback, communication measurements, and progress. Local/offline reports are identified as device-scored.
 
+## Navigation, feedback, and analytics
+
+The workspace sidebar links to the dashboard, interview setup, communication practice, question bank, interview history, notes, resume tools, analytics, AI feedback, profile, settings, and help. On desktop, use the sidebar control to collapse or expand navigation; on small screens, use the menu button to open the navigation drawer. Signing out asks for confirmation before ending the current session.
+
+AI feedback and performance analytics use saved interview reports; empty states are shown when there is no report data rather than sample scores. Help & Support links to the relevant OMI pages. This offline installation does not have a support email or contact form configured.
+
 ## Communication drills
 
 - **Self-introduction:** give a concise introduction connected to a role or goal.

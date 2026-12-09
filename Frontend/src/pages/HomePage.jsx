@@ -97,14 +97,19 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div aria-hidden="true" className="omi-home-hero-animation relative mx-auto aspect-[1.2] w-full max-w-2xl rounded-3xl border border-white/15 shadow-2xl shadow-indigo-950/25">
-            <div className="omi-home-hero-animation__haze omi-home-hero-animation__haze--amber" />
-            <div className="omi-home-hero-animation__haze omi-home-hero-animation__haze--violet" />
-            <div className="omi-home-hero-animation__frame omi-home-hero-animation__frame--back" />
-            <div className="omi-home-hero-animation__frame omi-home-hero-animation__frame--front" />
-            <div className="omi-home-hero-animation__orbit omi-home-hero-animation__orbit--outer" />
-            <div className="omi-home-hero-animation__orbit omi-home-hero-animation__orbit--inner" />
-            <div className="omi-home-hero-animation__orb" />
+          <div aria-hidden="true" className="omi-home-hero-animation omi-glass-showcase relative mx-auto aspect-[1.32] w-full max-w-2xl rounded-[2rem] border border-white/25 shadow-2xl shadow-slate-950/30">
+            <div className="omi-glass-showcase__glow omi-glass-showcase__glow--one" />
+            <div className="omi-glass-showcase__glow omi-glass-showcase__glow--two" />
+            <span className="omi-glass-showcase__tile omi-glass-showcase__tile--copy" />
+            <span className="omi-glass-showcase__tile omi-glass-showcase__tile--wide" />
+            <span className="omi-glass-showcase__tile omi-glass-showcase__tile--pill" />
+            <span className="omi-glass-showcase__tile omi-glass-showcase__tile--small" />
+            <span className="omi-glass-showcase__tile omi-glass-showcase__tile--star" />
+            <span className="omi-glass-showcase__tile omi-glass-showcase__tile--heart" />
+            <span className="omi-glass-showcase__tile omi-glass-showcase__tile--long" />
+            <span className="omi-glass-showcase__tile omi-glass-showcase__tile--square" />
+            <span className="omi-glass-showcase__tile omi-glass-showcase__tile--square-two" />
+            <span className="omi-glass-showcase__tile omi-glass-showcase__tile--orb" />
           </div>
         </div>
       </section>

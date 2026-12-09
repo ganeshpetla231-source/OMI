@@ -98,13 +98,32 @@ function QuestionOptionsError({ resource, onRetry, t }) {
 }
 
 function ChoiceCard({ selected, disabled, icon: Icon, title, description, onClick }) {
+  const [pulsing, setPulsing] = useState(false);
+  const previousSelected = useRef(selected);
+  const pulseTimeout = useRef(null);
+
+  useEffect(() => {
+    return () => window.clearTimeout(pulseTimeout.current);
+  }, []);
+
+  useEffect(() => {
+    if (selected && !previousSelected.current) {
+      setPulsing(true);
+      pulseTimeout.current = window.setTimeout(() => setPulsing(false), 1400);
+    } else if (!selected) {
+      setPulsing(false);
+      window.clearTimeout(pulseTimeout.current);
+    }
+    previousSelected.current = selected;
+  }, [selected]);
+
   return (
     <button
       type="button"
       disabled={disabled}
       onClick={onClick}
       aria-pressed={selected}
-      className={`flex min-h-32 flex-col items-start rounded-xl border p-4 text-left backdrop-blur-md transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${selected ? 'border-primary bg-primary-light/85 dark:bg-indigo-950/85' : 'border-white/30 bg-white/45 hover:border-white/60 dark:border-white/10 dark:bg-slate-900/45'}`}
+      className={`glass-topic-choice flex min-h-32 flex-col items-start rounded-xl border p-4 text-left disabled:cursor-not-allowed disabled:opacity-50 ${selected ? 'border-primary bg-primary-light/85 dark:bg-indigo-950/85' : 'border-white/30 bg-white/45 hover:border-white/60 dark:border-white/10 dark:bg-slate-900/45'} ${pulsing ? 'glass-topic-choice--pulse' : ''}`}
     >
       {Icon && <Icon aria-hidden="true" className="mb-3 h-5 w-5 text-primary" />}
       <span className="font-semibold">{title}</span>
@@ -136,6 +155,8 @@ export default function InterviewSetupPage() {
   const [sourceRetry, setSourceRetry] = useState(0);
   const [localSpeechService, setLocalSpeechService] = useState(null);
   const formEdited = useRef(false);
+  const stepHeadingRef = useRef(null);
+  const previousStep = useRef(step);
   const options = useQuestionOptions(form.category, form.jobRole);
   const categoryOptions = useMemo(() => normalizeOptions(options.categories.items), [options.categories.items]);
   const roleOptions = useMemo(() => normalizeOptions(options.roles.items), [options.roles.items]);
@@ -212,6 +233,13 @@ export default function InterviewSetupPage() {
       setDraftError(error);
     }
   }, [form, step, storageKey]);
+
+  useEffect(() => {
+    if (previousStep.current !== step) {
+      stepHeadingRef.current?.focus();
+      previousStep.current = step;
+    }
+  }, [step]);
 
   useEffect(() => {
     if (options.roles.loading || options.roles.error || options.roles.query?.[0] !== form.category) return;
@@ -368,7 +396,7 @@ export default function InterviewSetupPage() {
       <Card>
         {step === 1 && (
           <section aria-labelledby="setup-step-category">
-            <h2 id="setup-step-category" className="text-xl font-semibold">{t('interviewSetup.chooseCategory')}</h2>
+            <h2 ref={stepHeadingRef} id="setup-step-category" tabIndex={-1} className="text-xl font-semibold">{t('interviewSetup.chooseCategory')}</h2>
             {options.categories.loading ? (
               <div aria-label={t('interviewSetup.loadingCategories')} className="mt-4 grid gap-3 sm:grid-cols-2">
                 {Array.from({ length: 5 }, (_, index) => <Skeleton className="h-28" key={index} />)}
@@ -434,7 +462,7 @@ export default function InterviewSetupPage() {
 
         {step === 2 && (
           <section aria-labelledby="setup-step-preferences">
-            <h2 id="setup-step-preferences" className="text-xl font-semibold">{t('interviewSetup.preferencesTitle')}</h2>
+            <h2 ref={stepHeadingRef} id="setup-step-preferences" tabIndex={-1} className="text-xl font-semibold">{t('interviewSetup.preferencesTitle')}</h2>
             <fieldset className="mt-5">
               <legend className="mb-2 text-sm font-medium">{t('interviewSetup.difficulty')}</legend>
               <div className="grid gap-3 sm:grid-cols-3">
@@ -489,7 +517,7 @@ export default function InterviewSetupPage() {
 
         {step === 3 && (
           <section aria-labelledby="setup-step-review">
-            <h2 id="setup-step-review" className="text-xl font-semibold">{t('interviewSetup.reviewTitle')}</h2>
+            <h2 ref={stepHeadingRef} id="setup-step-review" tabIndex={-1} className="text-xl font-semibold">{t('interviewSetup.reviewTitle')}</h2>
             <fieldset className="mt-5">
               <legend className="mb-2 text-sm font-medium">{t('interviewSetup.interviewMode')}</legend>
               <div className="grid gap-3 sm:grid-cols-2">

@@ -28,6 +28,8 @@ const ReportHistoryPage = lazy(() => import('../pages/ReportHistoryPage'));
 const ReportDetailsPage = lazy(() => import('../pages/ReportDetailsPage'));
 const ReportProgressPage = lazy(() => import('../pages/ReportProgressPage'));
 const ReportComparePage = lazy(() => import('../pages/ReportComparePage'));
+const AIFeedbackPage = lazy(() => import('../pages/AIFeedbackPage'));
+const HelpSupportPage = lazy(() => import('../pages/HelpSupportPage'));
 const NotFoundPage = lazy(() => import('../pages/NotFoundPage'));
 const LoginPage = lazy(() => import('../pages/LoginPage'));
 const RegisterPage = lazy(() => import('../pages/RegisterPage'));
@@ -139,6 +141,8 @@ export function AppRoutes() {
             <Route path={ROUTES.REPORT_PROGRESS} element={<GuestOrAuthRoute><AppLayout><ReportProgressPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.REPORT_COMPARE} element={<GuestOrAuthRoute><AppLayout><ReportComparePage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.REPORT_DETAIL} element={<GuestOrAuthRoute><AppLayout><ReportDetailsPage /></AppLayout></GuestOrAuthRoute>} />
+            <Route path={ROUTES.AI_FEEDBACK} element={<GuestOrAuthRoute><AppLayout><AIFeedbackPage /></AppLayout></GuestOrAuthRoute>} />
+            <Route path={ROUTES.HELP} element={<GuestOrAuthRoute><AppLayout><HelpSupportPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.PROFILE} element={<GuestOrAuthRoute><AppLayout><ProfilePage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.SETTINGS} element={<GuestOrAuthRoute><AppLayout><SettingsPage /></AppLayout></GuestOrAuthRoute>} />
             <Route path={ROUTES.ADMIN} element={<AdminRoute><AppLayout><AdminDashboardPage /></AppLayout></AdminRoute>} />

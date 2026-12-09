@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bot, FileUp, Mic, Plus, Send, Video, Volume2, VolumeX, X } from 'lucide-react';
 import questionBank from '../../assets/seed/questions.bank.en.json';
 import { Button } from '../ui/Button';
@@ -578,15 +579,16 @@ export function AIInterviewer() {
   const canSend = Boolean(input.trim()) && !interviewer.sending && !interviewer.loading && selectedPdfReady;
 
   if (!open) {
-    return (
+    return createPortal(
       <Button
-        className="fixed bottom-5 right-5 z-40 shadow-lg"
+        className="ai-interviewer-launcher shadow-lg"
         aria-label={t('aiInterviewer.open')}
         onClick={() => openInterviewer()}
       >
         <Bot aria-hidden="true" className="h-5 w-5" />
         {t('aiInterviewer.open')}
-      </Button>
+      </Button>,
+      document.body,
     );
   }
 

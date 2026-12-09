@@ -49,7 +49,7 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/index.html',
-        globPatterns: ['**/*.{js,css,html,svg,json,woff2,jpg,png}', '**/avik/*.mp4'],
+        globPatterns: ['**/*.{js,css,html,svg,json,woff2,jpg,png}', '**/avik/*.mp4', '**/omi-character/*.mp4', 'omi-background.mp4'],
         runtimeCaching: [
           {
             urlPattern: /\/api\/auth(?:\/|$)/,

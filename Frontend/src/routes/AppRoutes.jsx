@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import { PublicLayout } from '../layouts/PublicLayout';
 import { AppLayout } from '../layouts/AppLayout';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -51,8 +51,11 @@ function PageFallback() {
 
 export function HomeRoute() {
   const { isAuthenticated } = useAuth();
-  const [introComplete, setIntroComplete] = useState(false);
-  if (!introComplete) return <IntroScreen onComplete={() => setIntroComplete(true)} />;
+  const location = useLocation();
+  // A guest who signs out has already seen the intro, so they come straight back to the home page.
+  const [introComplete, setIntroComplete] = useState(() => Boolean(location.state?.skipIntro));
+  // A signed-in user goes straight to the dashboard; the intro is only for visitors.
+  if (!introComplete && !isAuthenticated) return <IntroScreen onComplete={() => setIntroComplete(true)} />;
   return isAuthenticated
     ? <AppLayout><DashboardPage /></AppLayout>
     : (

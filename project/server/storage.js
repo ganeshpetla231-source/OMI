@@ -5,9 +5,26 @@ import { config } from './env.js';
 
 const fileWrites = new Map();
 
+// On Windows a file that another reader, antivirus or the search indexer has open for a moment
+// cannot be replaced or read: the call fails with EPERM, EACCES or EBUSY. Those locks clear within
+// milliseconds, so such calls are retried briefly instead of failing PDF processing.
+const TRANSIENT_FILE_ERRORS = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const FILE_RETRY_DELAYS_MS = [10, 25, 50, 100, 150, 250, 400, 600, 800, 1000];
+
+export async function withFileRetry(operation, delays = FILE_RETRY_DELAYS_MS) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!TRANSIENT_FILE_ERRORS.has(error?.code) || attempt >= delays.length) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+    }
+  }
+}
+
 async function readJson(file, fallback) {
   try {
-    return JSON.parse(await fs.readFile(file, 'utf8'));
+    return JSON.parse(await withFileRetry(() => fs.readFile(file, 'utf8')));
   } catch (error) {
     if (error.code === 'ENOENT') return fallback;
     throw error;
@@ -34,7 +51,12 @@ async function writeJson(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
   await fs.writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-  await fs.rename(temporary, file);
+  try {
+    await withFileRetry(() => fs.rename(temporary, file));
+  } catch (error) {
+    await fs.rm(temporary, { force: true }).catch(() => {});
+    throw error;
+  }
 }
 
 export function createDocumentStorage(file = path.join(config.dataDir, 'documents.json')) {

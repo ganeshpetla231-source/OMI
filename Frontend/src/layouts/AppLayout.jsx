@@ -10,6 +10,7 @@ import { GuestBanner } from '../components/layout/GuestBanner';
 import { Header } from '../components/layout/Header';
 import { OfflineBanner } from '../components/layout/OfflineBanner';
 import { Sidebar } from '../components/layout/Sidebar';
+import { BackgroundVideo } from '../components/layout/BackgroundVideo';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 
 const focusableSelector = 'a[href], button:not([disabled])';
@@ -79,6 +80,7 @@ export function AppLayout({ children }) {
   return (
     <AIInterviewerProvider>
       <div className="app-layout app-layout--photo min-h-screen overflow-x-hidden text-slate-900 dark:text-slate-100">
+        <BackgroundVideo />
         <div data-print-hide><OfflineBanner /></div>
         <div data-print-hide><GuestBanner /></div>
         <Sidebar

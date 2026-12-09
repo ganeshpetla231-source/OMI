@@ -15,11 +15,11 @@ foreach ($line in Get-Content -LiteralPath $envFile) {
 
 function Get-Setting([string]$Name) {
   $defaults = @{
-    'PIPER_TELUGU_VOICE_URL' = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/te/te_IN/maya/medium/te_IN-maya-medium.onnx?download=true'
-    'PIPER_TELUGU_VOICE_SHA256' = '002f00fa441e8c2d8b60d3489d33773696aff084afa6d2ceec450c6e3ab0b719'
-    'PIPER_TELUGU_VOICE_CONFIG_URL' = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/te/te_IN/maya/medium/te_IN-maya-medium.onnx.json?download=true'
-    'PIPER_TELUGU_VOICE_MODEL' = 'runtime/voices/te_IN-maya-medium.onnx'
-    'PIPER_TELUGU_VOICE_CONFIG' = 'runtime/voices/te_IN-maya-medium.onnx.json'
+    'PIPER_TELUGU_VOICE_URL' = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/te/te_IN/venkatesh/medium/te_IN-venkatesh-medium.onnx?download=true'
+    'PIPER_TELUGU_VOICE_SHA256' = 'dfaa5b7833cd48d946f3fe18c9c934aaa4e8590aac6922fddf34783a694c3c87'
+    'PIPER_TELUGU_VOICE_CONFIG_URL' = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/te/te_IN/venkatesh/medium/te_IN-venkatesh-medium.onnx.json?download=true'
+    'PIPER_TELUGU_VOICE_MODEL' = 'runtime/voices/te_IN-venkatesh-medium.onnx'
+    'PIPER_TELUGU_VOICE_CONFIG' = 'runtime/voices/te_IN-venkatesh-medium.onnx.json'
     'PIPER_HINDI_VOICE_URL' = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx?download=true'
     'PIPER_HINDI_VOICE_SHA256' = 'e82106e40596a508ee0fabea75cdcd0386cb2a7df87a26e81aef9b08d79eb592'
     'PIPER_HINDI_VOICE_CONFIG_URL' = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx.json?download=true'

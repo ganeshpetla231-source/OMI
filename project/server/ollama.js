@@ -42,7 +42,14 @@ function createAnswerFilter(onToken) {
           mode = 'answer';
           continue;
         }
-        return;
+        // No marker yet. Hold back only while the reply could still be opening a <think> or </think>
+        // block; once it plainly starts with answer text, stream it immediately. Waiting for a marker
+        // that never comes held back the whole reply, so the interviewer looked silent until the model
+        // had finished generating, and its first-word timer then switched to the fallback model.
+        const start = pending.trimStart();
+        if (!start || THINK_OPEN.startsWith(start) || THINK_CLOSE.startsWith(start)) return;
+        mode = 'answer';
+        continue;
       }
 
       if (mode === 'thinking') {
@@ -166,7 +173,10 @@ function createJsonStringFilter(fieldName, onToken) {
 
   return {
     push,
-    finish() {
+    // `truncated` means the model stopped at its token limit. An answer that had already started
+    // is kept as it is (it has been shown to the user) instead of failing the whole request.
+    finish({ truncated = false } = {}) {
+      if (truncated && started) return;
       if (!started || !finished || escaped || unicodeDigits !== null) {
         throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama returned an incomplete answer.');
       }
@@ -524,10 +534,12 @@ export function createOllamaClient({
         const decoder = new TextDecoder();
         let pending = '';
         let timings = null;
+        let truncated = false;
         function consume(event) {
           const token = event.message?.content || '';
           if (token) filter.push(token);
           if (event.done) {
+            truncated = event.done_reason === 'length';
             timings = {
               ...(Number.isFinite(event.total_duration) ? { totalDurationNs: event.total_duration } : {}),
               ...(Number.isFinite(event.load_duration) ? { loadDurationNs: event.load_duration } : {}),
@@ -550,7 +562,7 @@ export function createOllamaClient({
           if (done) break;
         }
         if (pending.trim()) consume(JSON.parse(pending));
-        filter.finish();
+        filter.finish({ truncated });
         const content = captured.join('');
         return { timings, content };
       });

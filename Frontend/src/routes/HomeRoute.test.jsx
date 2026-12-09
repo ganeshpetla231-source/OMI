@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Suspense } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HomeRoute } from './AppRoutes';
 
@@ -39,11 +40,13 @@ vi.mock('../components/interviewer/AIInterviewer', () => ({
   AIInterviewer: () => null
 }));
 
-function renderHomeRoute() {
+function renderHomeRoute(state) {
   return render(
-    <Suspense fallback={<p>Loading</p>}>
-      <HomeRoute />
-    </Suspense>
+    <MemoryRouter initialEntries={[{ pathname: '/', state }]}>
+      <Suspense fallback={<p>Loading</p>}>
+        <HomeRoute />
+      </Suspense>
+    </MemoryRouter>
   );
 }
 
@@ -61,11 +64,25 @@ describe('HomeRoute', () => {
     expect(screen.queryByText('Guest dashboard')).not.toBeInTheDocument();
   });
 
-  it('continues to show the dashboard at the root for an authenticated user', async () => {
+  it('sends an authenticated user straight to the dashboard without the intro', async () => {
     mocks.auth.isAuthenticated = true;
     renderHomeRoute();
-    fireEvent.click(screen.getByRole('button', { name: 'Finish intro' }));
 
+    expect(screen.queryByRole('button', { name: 'Finish intro' })).not.toBeInTheDocument();
     expect(await screen.findByText('Guest dashboard')).toBeInTheDocument();
+  });
+
+  it('still shows the intro to a visitor who is not signed in', () => {
+    renderHomeRoute();
+
+    expect(screen.getByRole('button', { name: 'Finish intro' })).toBeInTheDocument();
+    expect(screen.queryByText('Public homepage')).not.toBeInTheDocument();
+  });
+
+  it('brings a guest who signed out straight back to the homepage without the intro', async () => {
+    renderHomeRoute({ skipIntro: true });
+
+    expect(screen.queryByRole('button', { name: 'Finish intro' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Public homepage')).toBeInTheDocument();
   });
 });

@@ -83,6 +83,43 @@ body::after {
     url('/omi-home-background.jpg');
 }
 
+/* Home page and logged-in pages: a looping background video under the same theme washes.
+   The video sits at the bottom of the page; while it is showing, the washes drop the photo
+   layer so the video shows through. If the video fails, the class is removed and the photo returns. */
+.omi-background-video {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  pointer-events: none;
+  filter: brightness(1.18) saturate(1.12);
+}
+
+/* Lighter washes than the photo background, so the video reads clearly behind the glass panels. */
+body.omi-video-background::after {
+  filter: none;
+  background-image:
+    radial-gradient(ellipse at 50% 40%, transparent 0%, rgb(226 233 248 / 26%) 100%),
+    linear-gradient(180deg, rgb(244 247 255 / 34%) 0%, rgb(236 241 252 / 24%) 45%, rgb(226 233 248 / 42%) 100%);
+}
+
+.dark body.omi-video-background::after {
+  filter: none;
+  background-image:
+    radial-gradient(ellipse at 50% 40%, transparent 0%, rgb(3 5 12 / 36%) 100%),
+    linear-gradient(180deg, rgb(4 7 16 / 44%) 0%, rgb(4 7 16 / 32%) 45%, rgb(3 5 12 / 62%) 100%);
+}
+
+/* The page-wide wash above already covers logged-in pages; their own photo layer would hide the video. */
+body.omi-video-background .app-layout.app-layout--photo::before,
+.dark body.omi-video-background .app-layout.app-layout--photo::before {
+  background: none;
+  filter: none;
+}
+
 .glass-panel {
   border-color: rgb(255 255 255 / 52%);
   background:
@@ -723,7 +760,8 @@ body input[type="radio"] {
   }
 
   body::before,
-  body::after {
+  body::after,
+  .omi-background-video {
     display: none !important;
   }
 

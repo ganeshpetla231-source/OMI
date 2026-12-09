@@ -114,7 +114,7 @@ function renderInterviewer() {
 }
 
 async function loadStage(container) {
-  const videos = container.querySelectorAll('video[src^="/avik/"]');
+  const videos = container.querySelectorAll('video[src="/omi-character/character.mp4"]');
   await act(async () => {
     videos.forEach((video) => fireEvent.loadedData(video));
   });
@@ -152,10 +152,13 @@ describe('AIInterviewer stage selections', () => {
     expect(minion).toHaveAttribute('aria-hidden', 'true');
   });
 
-  it('keeps the original interviewer video clips inside the panel', () => {
+  it('shows the OMI character video inside the panel', () => {
     const { container } = renderInterviewer();
 
-    expect(container.querySelectorAll('video[src^="/avik/"]')).toHaveLength(6);
+    const videos = container.querySelectorAll('video[src="/omi-character/character.mp4"]');
+    expect(videos).toHaveLength(1);
+    expect(videos[0]).toHaveAttribute('poster', '/omi-character/character.jpg');
+    expect(container.querySelectorAll('video[src^="/avik/"]')).toHaveLength(0);
     expect(document.querySelector('.omi-minion__image')).toBeNull();
   });
 
@@ -186,8 +189,23 @@ describe('AIInterviewer stage selections', () => {
     expect(mocks.sendMessage).toHaveBeenCalledWith(
       expect.stringContaining('Briefly describe in English'),
       expect.objectContaining({ page: '/', documentId: '' }),
-      expect.objectContaining({ settings: expect.objectContaining({ mode: 'friendly' }) }),
+      expect.objectContaining({ settings: expect.objectContaining({ mode: 'friendly' }), hidden: true }),
     );
+  });
+
+  it('never shows the hidden setting instruction as a chat bubble', () => {
+    mocks.interviewer.messages = [
+      { id: 'old', role: 'user', content: 'You are OMI 9999, the OMI interviewer. The user selected skill: "SQL".' },
+      { id: 'new', role: 'user', hidden: true, content: 'Describe this setting.' },
+      { id: 'reply', role: 'assistant', content: 'You will be asked SQL questions.' },
+      { id: 'mine', role: 'user', content: 'What is a JOIN?' },
+    ];
+    renderInterviewer();
+
+    expect(screen.queryByText(/the OMI interviewer\. The user selected/)).toBeNull();
+    expect(screen.queryByText('Describe this setting.')).toBeNull();
+    expect(screen.getByText('You will be asked SQL questions.')).toBeInTheDocument();
+    expect(screen.getByText('What is a JOIN?')).toBeInTheDocument();
   });
 
   it('uploads a PDF to the local service and explains its use', async () => {

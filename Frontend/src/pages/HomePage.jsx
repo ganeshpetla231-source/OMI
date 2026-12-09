@@ -8,6 +8,7 @@ import { ROUTES } from '../config/routes';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { useAIInterviewerLauncher } from '../context/AIInterviewerContext';
+import { BackgroundVideo } from '../components/layout/BackgroundVideo';
 
 const MOTIVATION_VIDEO_SRC = '/home-motivation.mp4';
 
@@ -58,6 +59,7 @@ export default function HomePage() {
 
   return (
     <div className="home-page relative isolate overflow-hidden">
+      <BackgroundVideo />
       <div aria-hidden="true" className="home-page__photo-effect" />
       <div className="relative z-10">
       <section className="glass-panel relative isolate border-b py-14 sm:py-20">

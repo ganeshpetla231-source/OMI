@@ -22,7 +22,8 @@ test('streamed Qwen reasoning is withheld and only the answer is emitted', async
       return new Response(JSON.stringify({ models: [{ name: 'qwen3:4b' }] }));
     }
     return responseForChunks([
-      { message: { content: 'Private reasoning stays hidden ' } },
+      { message: { content: '<thi' } },
+      { message: { content: 'nk>Private reasoning stays hidden ' } },
       { message: { content: '</thi' } },
       { message: { content: 'nk>\nShort answer' } },
       { message: { content: '.' }, done: true }
@@ -34,6 +35,62 @@ test('streamed Qwen reasoning is withheld and only the answer is emitted', async
   await client.streamChat([{ role: 'user', content: 'Question?' }], (token) => tokens.push(token));
 
   assert.equal(tokens.join(''), '\nShort answer.');
+});
+
+test('an empty leading thinking block is skipped and the answer still streams', async () => {
+  const fetchImpl = async (url) => {
+    if (url.endsWith('/api/ps')) return new Response(JSON.stringify({ models: [] }));
+    if (url.endsWith('/api/tags')) {
+      return new Response(JSON.stringify({ models: [{ name: 'qwen3:4b' }] }));
+    }
+    return responseForChunks([
+      { message: { content: '\n</th' } },
+      { message: { content: 'ink>\n\nHello' } },
+      { message: { content: ' there.' }, done: true }
+    ]);
+  };
+  const client = createOllamaClient({ baseUrl: 'http://127.0.0.1:11434', fetchImpl, languageModels: testLanguageModels });
+  const tokens = [];
+
+  await client.streamChat([{ role: 'user', content: 'Hi' }], (token) => tokens.push(token));
+
+  assert.equal(tokens.join('').trim(), 'Hello there.');
+});
+
+test('a plain answer streams token by token instead of waiting for the whole reply', async () => {
+  let releaseLastChunk;
+  const lastChunkGate = new Promise((resolve) => { releaseLastChunk = resolve; });
+  const encoder = new TextEncoder();
+  const fetchImpl = async (url) => {
+    if (url.endsWith('/api/ps')) return new Response(JSON.stringify({ models: [] }));
+    if (url.endsWith('/api/tags')) {
+      return new Response(JSON.stringify({ models: [{ name: 'qwen3:4b' }] }));
+    }
+    const body = new ReadableStream({
+      async start(controller) {
+        controller.enqueue(encoder.encode(`${JSON.stringify({ message: { content: 'First words' } })}\n`));
+        await lastChunkGate;
+        controller.enqueue(encoder.encode(`${JSON.stringify({ message: { content: ' arrive early.' }, done: true })}\n`));
+        controller.close();
+      }
+    });
+    return new Response(body, { headers: { 'content-type': 'application/x-ndjson' } });
+  };
+  const client = createOllamaClient({ baseUrl: 'http://127.0.0.1:11434', fetchImpl, languageModels: testLanguageModels });
+  const tokens = [];
+  let resolveFirstToken;
+  const firstToken = new Promise((resolve) => { resolveFirstToken = resolve; });
+
+  const streaming = client.streamChat([{ role: 'user', content: 'Question?' }], (token) => {
+    tokens.push(token);
+    resolveFirstToken();
+  });
+  await firstToken;
+  assert.equal(tokens.join(''), 'First words');
+
+  releaseLastChunk();
+  await streaming;
+  assert.equal(tokens.join(''), 'First words arrive early.');
 });
 
 test('ordinary streamed content without thinking markers is preserved', async () => {
@@ -153,6 +210,55 @@ test('structured streaming emits only the decoded answer field', async () => {
   assert.equal(tokens.join(''), 'A clean "final" answer.\nUse this.');
   assert.deepEqual(requestBody.format, format);
   assert.equal(requestBody.think, false);
+});
+
+function jsonAnswerClient(chunks) {
+  const fetchImpl = async (url) => {
+    if (url.endsWith('/api/ps')) return new Response(JSON.stringify({ models: [] }));
+    if (url.endsWith('/api/tags')) {
+      return new Response(JSON.stringify({ models: [{ name: 'qwen3:4b' }] }));
+    }
+    return responseForChunks(chunks);
+  };
+  return createOllamaClient({ baseUrl: 'http://127.0.0.1:11434', fetchImpl, languageModels: testLanguageModels });
+}
+
+const answerFormat = {
+  type: 'object',
+  properties: { answer: { type: 'string' } },
+  required: ['answer'],
+  additionalProperties: false
+};
+
+test('a JSON answer cut off at the token limit keeps the streamed text instead of failing', async () => {
+  const client = jsonAnswerClient([
+    { message: { content: '{"answer":"Closures keep access to' } },
+    { message: { content: ' their outer scope' }, done: true, done_reason: 'length' }
+  ]);
+  const tokens = [];
+
+  await client.streamChat([{ role: 'user', content: 'Question?' }], (token) => tokens.push(token), {
+    format: answerFormat,
+    jsonField: 'answer'
+  });
+
+  assert.equal(tokens.join(''), 'Closures keep access to their outer scope');
+});
+
+test('a JSON answer that ends early without reaching the token limit is still reported', async () => {
+  const client = jsonAnswerClient([
+    { message: { content: '{"answer":"Half an answer' }, done: true, done_reason: 'stop' }
+  ]);
+
+  await assert.rejects(
+    client.streamChat([{ role: 'user', content: 'Question?' }], () => {}, {
+      format: answerFormat,
+      jsonField: 'answer',
+      fallbackModel: 'qwen3:4b',
+      model: 'qwen3:4b'
+    }),
+    /incomplete answer/u
+  );
 });
 
 test('non-streamed chat returns only content after the Qwen reasoning marker', async () => {

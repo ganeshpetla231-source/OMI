@@ -51,9 +51,15 @@ function modelTimingLabel(timings) {
   return `${(timings.totalRequestMs / 1000).toFixed(1)}s`;
 }
 
+// The interviewer speaks with a male voice. These are the male system voices on Windows, macOS
+// and Android; when the browser has one for the language it is used before any other voice.
+const MALE_VOICE_NAMES = /\b(david|mark|ravi|hemant|guy|george|james|richard|sean|ryan|daniel|alex|fred|aaron|arthur|rishi|prabhat|madhur|mohan|valluvar|tom|eddy|reed|rocko|grandpa|male)\b/iu;
+
 function localVoiceFor(voices, language) {
   const prefix = languageCode(language).slice(0, 2).toLowerCase();
-  const localVoices = voices.filter((voice) => voice.localService && voice.lang?.toLowerCase().startsWith(prefix));
+  const languageVoices = voices.filter((voice) => voice.localService && voice.lang?.toLowerCase().startsWith(prefix));
+  const maleVoices = languageVoices.filter((voice) => MALE_VOICE_NAMES.test(voice.name || ''));
+  const localVoices = maleVoices.length ? maleVoices : languageVoices;
   if (language === 'English') {
     return localVoices.find((voice) => voice.lang.toLowerCase() === 'en-in')
       || localVoices.find((voice) => voice.lang.toLowerCase() === 'en-us')
@@ -231,6 +237,14 @@ export function AIInterviewer() {
     setPdfError('');
     return items;
   }, []);
+
+  // Setting explanations send an instruction to the model; it is never shown as a chat bubble.
+  // Older saved sessions have no `hidden` flag, so they are recognised by the instruction's opening.
+  const visibleMessages = useMemo(
+    () => interviewer.messages.filter((message) => !(message.role === 'user'
+      && (message.hidden || message.content?.startsWith(`You are ${INTERVIEWER_NAME}, the OMI interviewer.`)))),
+    [interviewer.messages],
+  );
 
   const sendMessageText = useCallback(async (rawText) => {
     const message = String(rawText || '').trim();
@@ -441,6 +455,7 @@ export function AIInterviewer() {
     };
     void interviewer.sendMessage(prompt, requestContext, {
       settings,
+      hidden: true,
       onSentence: (sentence) => {
         receivedSentence = true;
         if (explanationTimerRef.current) window.clearTimeout(explanationTimerRef.current);
@@ -799,11 +814,11 @@ export function AIInterviewer() {
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-3" aria-live="polite">
-            {!interviewer.messages.length && (
+            {!visibleMessages.length && (
               <p className="rounded-lg bg-white/5 p-3 text-sm text-white/65">{t('aiInterviewer.welcome')}</p>
             )}
             <div className="space-y-3">
-              {interviewer.messages.map((message) => (
+              {visibleMessages.map((message) => (
                 <article key={message.id} className={`rounded-xl p-3 text-sm ${message.role === 'user' ? 'ml-8 bg-amber-700 text-white' : 'mr-4 bg-white/10 text-white/95'}`}>
                   <p className="whitespace-pre-wrap">{message.content || (message.streaming ? t('aiInterviewer.thinking') : '')}</p>
                   {message.role === 'assistant' && !message.streaming && message.content && (

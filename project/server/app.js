@@ -18,6 +18,10 @@ import { createOwnerMiddleware, expireGuestCookie } from './owner.js';
 import { speechStorage as defaultSpeechStorage } from './storage.js';
 import { cloudinarySync as defaultCloudinarySync } from './cloudinarySync.js';
 
+// Room for a 120–150 word answer (more tokens in Telugu and Hindi) plus its JSON wrapper.
+// A shorter limit cut answers off in the middle and failed them as incomplete.
+export const PDF_QA_TOKEN_LIMIT = 384;
+
 function sendEvent(response, event, data) {
   response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
@@ -588,7 +592,7 @@ export function createApp({
               role: 'system',
               content: document
                 ? `The selected PDF does not contain enough relevant information to answer the question. Say so plainly in ${OUTPUT_LANGUAGES[language]}, using its native script. Do not guess or add general knowledge.`
-                : `Answer from general knowledge only in ${OUTPUT_LANGUAGES[language]}, using its native script. Use translated equivalents for these headings: Short answer, Steps, Example, General knowledge (may be wrong). Clearly say the answer may be wrong because it is not grounded in a provided PDF.`
+                : `Answer from general knowledge only in ${OUTPUT_LANGUAGES[language]}, using its native script, in 150 words or fewer. Use translated equivalents for these headings: Short answer, Steps, Example, General knowledge (may be wrong). Keep each part brief. Clearly say the answer may be wrong because it is not grounded in a provided PDF.`
             },
             { role: 'user', content: `Reply in ${OUTPUT_LANGUAGES[language]}. ${question}` }
           ];
@@ -614,7 +618,7 @@ export function createApp({
         messages,
         (token) => sendEvent(response, 'token', { text: token }),
         {
-          options: { num_predict: 192 },
+          options: { num_predict: PDF_QA_TOKEN_LIMIT },
           keepAlive: '30m',
           language,
           onFallback: (message) => sendEvent(response, 'notice', { text: message }),

@@ -24,15 +24,24 @@ for (const method of ["log", "warn", "error"]) {
   };
 }
 
+// Windows needs a shell to run npm.cmd. Passing an argument array together with `shell: true`
+// is deprecated (DEP0190), so on Windows the fixed command line is given as one string instead.
+// Every argument here is a fixed word from this file, never user input.
+function spawnCommand(command, args, options) {
+  if (process.platform === "win32") {
+    return spawn([command, ...args].join(" "), { ...options, shell: true });
+  }
+  return spawn(command, args, options);
+}
+
 const services = [
   {
     name: "OMI backend and MongoDB",
     url: "http://127.0.0.1:5000/api/health/database",
     ready: ({ response }) => response.ok,
-    start: () => spawn(npm, ["run", "dev"], {
+    start: () => spawnCommand(npm, ["run", "dev"], {
       cwd: path.join(root, "Backend"),
       stdio: ["inherit", "pipe", "pipe"],
-      shell: process.platform === "win32",
     }),
     failure: "Check that the configured local MongoDB service is running and accessible.",
   },
@@ -43,10 +52,9 @@ const services = [
       && data?.chatModel?.available === true
       && data?.embeddingModel?.available === true
       && data?.interviewer?.available === true,
-    start: () => spawn(npm, ["start"], {
+    start: () => spawnCommand(npm, ["start"], {
       cwd: path.join(root, "project"),
       stdio: ["inherit", "pipe", "pipe"],
-      shell: process.platform === "win32",
     }),
     failure: "Start Ollama locally and ensure the configured chat and embedding models are installed. If port 4174 is running an older OMI service, stop that terminal and rerun npm run dev.",
   },
@@ -54,10 +62,9 @@ const services = [
     name: "OMI frontend and API proxy",
     url: "http://127.0.0.1:5173/api/health",
     ready: ({ response, data }) => response.ok && data?.data?.database === "connected",
-    start: () => spawn(npm, ["--prefix", "Frontend", "run", "dev"], {
+    start: () => spawnCommand(npm, ["--prefix", "Frontend", "run", "dev"], {
       cwd: root,
       stdio: ["inherit", "pipe", "pipe"],
-      shell: process.platform === "win32",
     }),
     failure: "The frontend API proxy must reach the healthy OMI backend on port 5000.",
   },
@@ -168,9 +175,8 @@ async function ensureOllama() {
   }
 
   console.log("[start] Local Ollama");
-  const state = spawnTracked("Local Ollama", () => spawn("ollama", ["serve"], {
+  const state = spawnTracked("Local Ollama", () => spawnCommand("ollama", ["serve"], {
     stdio: ["inherit", "pipe", "pipe"],
-    shell: process.platform === "win32",
   }));
   try {
     await waitFor("Local Ollama", url, ({ response }) => response.ok, 30000);

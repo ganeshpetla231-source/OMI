@@ -1,15 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
 
-const CLIPS = ['idle', 'greeting', 'introducing', 'friendly', 'talking', 'listening'];
+// The interviewer character: one local clip. It plays while the interviewer is speaking, so the
+// character appears to explain the reply, and rests on a smiling frame the rest of the time.
+const CHARACTER_VIDEO = '/omi-character/character.mp4';
+const CHARACTER_POSTER = '/omi-character/character.jpg';
+const IDLE_FRAME_SECONDS = 9.8;
 
 export const INTERVIEWER_NAME = import.meta.env.VITE_INTERVIEWER_NAME?.trim() || 'OMI 9999';
-
-function clipForState(state, gesture) {
-  if (state === 'listening') return 'listening';
-  if (state === 'speaking' && CLIPS.includes(gesture)) return gesture;
-  return 'idle';
-}
 
 function AudioWave({ active, level, amplitudeAvailable }) {
   return (
@@ -40,12 +38,13 @@ export function InterviewerStage({
   amplitudeAvailable = false,
   onReady,
 }) {
-  const videoRefs = useRef({});
-  const [loadedClips, setLoadedClips] = useState(() => new Set());
-  const [failedClips, setFailedClips] = useState(() => new Set());
-  const activeClip = clipForState(state, gesture);
-  const progress = Math.round(((loadedClips.size + failedClips.size) / CLIPS.length) * 100);
-  const ready = progress === 100;
+  const videoRef = useRef(null);
+  const [videoState, setVideoState] = useState('loading');
+  const [playbackFailed, setPlaybackFailed] = useState(false);
+  const ready = videoState !== 'loading';
+  const progress = ready ? 100 : 0;
+  const speaking = state === 'speaking';
+  const level = Math.min(1, Math.max(0, amplitude));
   const stateLabel = useMemo(() => {
     if (state === 'speaking') return `SPEAKING · ${name} · Panel`;
     if (state === 'listening') return 'LISTENING';
@@ -58,88 +57,47 @@ export function InterviewerStage({
   }, [onReady, ready]);
 
   useEffect(() => {
-    for (const clipName of CLIPS) {
-      const video = videoRefs.current[clipName];
-      if (!video) continue;
-      if (clipName === activeClip && ready) {
-        void video.play().catch(() => {
-          setFailedClips((current) => new Set(current).add(clipName));
-        });
-      } else {
-        video.pause();
-      }
+    const video = videoRef.current;
+    if (!video || videoState !== 'loaded') return;
+    if (speaking) {
+      void Promise.resolve(video.play()).catch(() => setPlaybackFailed(true));
+      return;
     }
-  }, [activeClip, ready]);
-
-  const markLoaded = (clipName) => {
-    setLoadedClips((current) => new Set(current).add(clipName));
-    setFailedClips((current) => {
-      if (!current.has(clipName)) return current;
-      const next = new Set(current);
-      next.delete(clipName);
-      return next;
-    });
-  };
+    video.pause();
+    try {
+      const duration = Number.isFinite(video.duration) ? video.duration : IDLE_FRAME_SECONDS;
+      video.currentTime = Math.min(IDLE_FRAME_SECONDS, Math.max(0, duration - 0.1));
+    } catch {
+      // Seeking is best-effort; the paused frame is still shown.
+    }
+  }, [speaking, videoState]);
 
   return (
     <section
       aria-label={`${name}, OMI Interviewer`}
+      data-gesture={gesture}
       className="relative flex min-h-0 flex-1 overflow-hidden rounded-2xl bg-[#d49a5d] text-white shadow-xl"
     >
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_78%_14%,rgba(255,235,173,.7),transparent_35%),linear-gradient(180deg,#efc98c_0%,#bd8351_55%,#5f493e_100%)]" />
-      {CLIPS.map((clipName) => (
-        <video
-          key={clipName}
-          ref={(element) => { videoRefs.current[clipName] = element; }}
-          className={`absolute inset-0 h-full w-full object-contain transition-[opacity,transform] duration-300 ${activeClip === clipName && ready ? 'opacity-100' : 'opacity-0'}`}
-          src={`/avik/${clipName}.mp4`}
-          poster={`/avik/${clipName}.jpg`}
-          style={{
-            transform: activeClip === clipName && state === 'speaking' && amplitudeAvailable
-              ? `translateY(${-Math.min(1, Math.max(0, amplitude)) * 3}px) scale(${1 + Math.min(1, Math.max(0, amplitude)) * 0.035})`
-              : undefined,
-          }}
-          muted
-          loop
-          playsInline
-          preload="auto"
-          aria-hidden="true"
-          onLoadedData={() => markLoaded(clipName)}
-          onError={() => {
-            setLoadedClips((current) => {
-              if (!current.has(clipName)) return current;
-              const next = new Set(current);
-              next.delete(clipName);
-              return next;
-            });
-            setFailedClips((current) => new Set(current).add(clipName));
-          }}
-        />
-      ))}
+      <video
+        ref={videoRef}
+        className={`omi-character-video absolute inset-0 h-full w-full object-contain transition-transform duration-300 ${speaking ? 'omi-character-video--speaking' : ''}`}
+        src={CHARACTER_VIDEO}
+        poster={CHARACTER_POSTER}
+        style={{
+          transform: speaking && amplitudeAvailable
+            ? `translateY(${-level * 3}px) scale(${1 + level * 0.035})`
+            : undefined,
+        }}
+        muted
+        loop
+        playsInline
+        preload="auto"
+        aria-hidden="true"
+        onLoadedData={() => setVideoState('loaded')}
+        onError={() => setVideoState('failed')}
+      />
       <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/10" />
-      {state === 'speaking' && activeClip === 'talking' && (
-        <svg
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-[1] h-full w-full"
-          viewBox="0 0 848 478"
-        >
-          <ellipse
-            className={amplitudeAvailable ? '' : 'interviewer-mouth--animated'}
-            cx="431"
-            cy="207"
-            rx="11"
-            ry={amplitudeAvailable ? 1.6 + Math.min(1, Math.max(0, amplitude)) * 5.2 : 4}
-            fill="#51302d"
-          />
-          <ellipse
-            cx="431"
-            cy="208.5"
-            rx="5.5"
-            ry={amplitudeAvailable ? 0.7 + Math.min(1, Math.max(0, amplitude)) * 0.8 : 1}
-            fill="#b46d70"
-          />
-        </svg>
-      )}
 
       <div className="absolute left-4 top-4 z-10 rounded-full border border-white/35 bg-black/25 px-3 py-1.5 text-xs font-medium text-white/95 backdrop-blur">
         {wakePhraseLabel}
@@ -154,9 +112,9 @@ export function InterviewerStage({
         </div>
       )}
 
-      {failedClips.size > 0 && ready && (
+      {(videoState === 'failed' || playbackFailed) && (
         <p role="status" className="absolute left-4 top-16 z-20 rounded-lg bg-black/55 px-3 py-2 text-xs">
-          Some local character clips could not load; their still images remain available.
+          The local character video could not play; its still image remains available.
         </p>
       )}
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createAIInterviewer, adjustInterviewerDifficulty, detectInterviewerMode } from '../server/ai-interviewer.js';
+import { CHAT_TOKEN_LIMITS, createAIInterviewer, adjustInterviewerDifficulty, detectInterviewerMode } from '../server/ai-interviewer.js';
 
 class MockResponse extends EventEmitter {
   constructor() {
@@ -364,7 +364,9 @@ test('bounds prompt history and skips question-bank retrieval when answering a p
   assert.match(promptMessages[0].content, /Asked question 99/u);
   assert.doesNotMatch(promptMessages[0].content, /Asked question 93/u);
   assert.equal(embeddingCalls, 0);
-  assert.equal(sentOptions.options.num_predict, 128);
+  assert.equal(sentOptions.options.num_predict, CHAT_TOKEN_LIMITS.short);
+  assert.equal(CHAT_TOKEN_LIMITS.short, 96);
+  assert.match(promptMessages[0].content, /under about 40 words/u);
   assert.equal(sentOptions.options.num_ctx, 4096);
   assert.match(response.body, /event: done/u);
 });

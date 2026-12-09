@@ -57,6 +57,16 @@ describe('useInterviewer', () => {
     ]);
   });
 
+  it('marks an internal instruction as hidden while keeping typed messages visible', async () => {
+    const { result } = renderHook(() => useInterviewer());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => { await result.current.sendMessage('Describe this setting.', {}, { hidden: true }); });
+
+    expect(result.current.messages[0]).toEqual(expect.objectContaining({ role: 'user', hidden: true }));
+    expect(result.current.messages[1].hidden).toBeUndefined();
+  });
+
   it('prepares the saved local model before the user sends a message', async () => {
     getInterviewerModelPreference.mockResolvedValue('qwen3:4b');
     const { result } = renderHook(() => useInterviewer());

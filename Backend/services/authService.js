@@ -3,6 +3,7 @@ const jwt = require("jsonwebtoken");
 const env = require("../config/env");
 const User = require("../models/User");
 const ApiError = require("../utils/ApiError");
+const atlasSyncService = require("./atlasSyncService");
 
 function createToken(user) {
   return jwt.sign(
@@ -30,11 +31,17 @@ async function register({ name, email, password }) {
 }
 
 async function login({ email, password }) {
-  const user = await User.findOne({ email: email.toLowerCase().trim() }).select("+passwordHash");
-  if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
-    throw new ApiError(401, "Invalid email or password");
+  const normalizedEmail = email.toLowerCase().trim();
+  let user = await User.findOne({ email: normalizedEmail }).select("+passwordHash");
+  if (user) {
+    if (!(await bcrypt.compare(password, user.passwordHash))) {
+      throw new ApiError(401, "Invalid email or password");
+    }
+    return { user: user.toJSON(), token: createToken(user) };
   }
 
+  user = await atlasSyncService.importAtlasAccount(normalizedEmail, password);
+  if (!user) throw new ApiError(401, "Invalid email or password");
   return { user: user.toJSON(), token: createToken(user) };
 }
 

@@ -68,6 +68,12 @@ const env = Object.freeze({
   ].map((value) => value.trim()).filter(Boolean))],
   nodeEnv: process.env.NODE_ENV || "development",
   maxFileSizeMb,
+  mongodbAtlasUri: process.env.MONGODB_ATLAS_URI || "",
+  cloudinary: {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME || "",
+    apiKey: process.env.CLOUDINARY_API_KEY || "",
+    apiSecret: process.env.CLOUDINARY_API_SECRET || ""
+  },
   ollamaBaseUrl: ollamaUrl.origin,
   ollamaChatModel: process.env.OLLAMA_CHAT_MODEL || "qwen3:4b",
   adminEmail: process.env.ADMIN_EMAIL || "",

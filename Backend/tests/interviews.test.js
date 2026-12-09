@@ -9,6 +9,7 @@ const mockOllamaFetch = require("./mockOllamaFetch");
 const { generateLocalQuestion } = require("../services/questionGenerator");
 
 let mongo;
+let activeUserId;
 
 beforeAll(async () => {
   mongo = await MongoMemoryServer.create();
@@ -27,6 +28,7 @@ afterEach(() => {
 beforeEach(async () => {
   await mongoose.connection.db.dropDatabase();
   mockOllamaFetch();
+  activeUserId = null;
 });
 
 async function register(name) {
@@ -36,11 +38,13 @@ async function register(name) {
     email,
     password: "Password1"
   });
+  activeUserId = response.body.data.user.id;
   return { token: response.body.data.token, user: response.body.data.user };
 }
 
 async function createBankQuestion(overrides = {}) {
   return Question.create({
+    ownerId: activeUserId,
     text: "Explain how REST authentication should protect an API.",
     category: "technical",
     jobRole: "Software Engineer",
@@ -78,8 +82,8 @@ async function createInterview(token, overrides = {}) {
 
 describe("Phase 4 interview lifecycle", () => {
   test("accepts the shared contract difficulty and mode values", async () => {
-    await createBankQuestion();
     const { token } = await register("Contract Interview");
+    await createBankQuestion();
 
     const response = await createInterview(token, {
       difficulty: "beginner",
@@ -93,8 +97,8 @@ describe("Phase 4 interview lifecycle", () => {
   });
 
   test("create validates setup and idempotently returns clientId record", async () => {
-    await createBankQuestion();
     const { token } = await register("Interview One");
+    await createBankQuestion();
 
     const invalid = await request(app)
       .post("/api/interviews")
@@ -112,6 +116,7 @@ describe("Phase 4 interview lifecycle", () => {
   });
 
   test("creates one question for every interview and accepts legacy count fields", async () => {
+    const { token } = await register("One Question Communication");
     await createBankQuestion({
       text: "Explain how you make a complex topic clear to another person.",
       category: "communication",
@@ -130,7 +135,6 @@ describe("Phase 4 interview lifecycle", () => {
       tags: ["practice:star"],
       seedKey: "communication-star"
     });
-    const { token } = await register("One Question Communication");
     const setup = {
       duration: 5,
       questionCount: 1,
@@ -176,6 +180,7 @@ describe("Phase 4 interview lifecycle", () => {
   });
 
   test("selects unseen bank questions when the selected role has no exact bank match", async () => {
+    const { token } = await register("Bank Question Progression");
     await createBankQuestion({
       category: "technical",
       difficulty: "easy",
@@ -188,8 +193,6 @@ describe("Phase 4 interview lifecycle", () => {
       text: "Describe how you would investigate a failing service.",
       seedKey: "relaxed-role-investigation",
     });
-    const { token } = await register("Bank Question Progression");
-
     const created = await createInterview(token, {
       jobRole: "Role without an exact bank match",
       difficulty: "beginner",
@@ -212,6 +215,7 @@ describe("Phase 4 interview lifecycle", () => {
   });
 
   test("bypasses duplicate bank wording to find another unseen question", async () => {
+    const { token } = await register("Duplicate Bank Wording");
     await createBankQuestion({
       category: "technical",
       difficulty: "easy",
@@ -231,7 +235,6 @@ describe("Phase 4 interview lifecycle", () => {
       text: "Explain how you would validate an API request.",
       seedKey: "alternate-bank-wording",
     });
-    const { token } = await register("Duplicate Bank Wording");
     const created = await createInterview(token, {
       jobRole: "Software Engineer",
       difficulty: "beginner",
@@ -255,6 +258,7 @@ describe("Phase 4 interview lifecycle", () => {
   });
 
   test("does not treat role-labeled copies of one bank prompt as distinct questions", async () => {
+    const { token } = await register("Role Labeled Bank Copies");
     const prompt = "Explain how you would validate an API request.";
     await createBankQuestion({
       category: "technical",
@@ -269,7 +273,6 @@ describe("Phase 4 interview lifecycle", () => {
       text: `${prompt} Consider this for the Data Analyst role.`,
       seedKey: "same-prompt-analyst-role",
     });
-    const { token } = await register("Role Labeled Bank Copies");
     const created = await createInterview(token, {
       difficulty: "beginner",
       jobRole: "Software Engineer",
@@ -326,6 +329,7 @@ describe("Phase 4 interview lifecycle", () => {
   });
 
   test("searches beyond the first three bank candidates before using Ollama", async () => {
+    const { token } = await register("Question Candidate Window");
     for (let index = 0; index < 5; index += 1) {
       await createBankQuestion({
         category: "technical",
@@ -334,7 +338,6 @@ describe("Phase 4 interview lifecycle", () => {
         seedKey: `candidate-window-${index + 1}`,
       });
     }
-    const { token } = await register("Question Candidate Window");
     const created = await createInterview(token, {
       difficulty: "beginner",
       jobRole: "Software Engineer",
@@ -363,8 +366,8 @@ describe("Phase 4 interview lifecycle", () => {
   });
 
   test("generates and evaluates 30 questions one at a time without a timer or count cap", async () => {
-    await createBankQuestion();
     const { token } = await register("Unlimited Interview");
+    await createBankQuestion();
     let generatedNumber = 0;
     jest.spyOn(global, "fetch").mockImplementation(async (_url, options) => {
       generatedNumber += 1;
@@ -445,8 +448,8 @@ describe("Phase 4 interview lifecycle", () => {
   }, 60000);
 
   test("list and get are owner-only", async () => {
-    await createBankQuestion();
     const owner = await register("Owner User");
+    await createBankQuestion();
     const other = await register("Other User");
     const created = await createInterview(owner.token);
 
@@ -463,8 +466,8 @@ describe("Phase 4 interview lifecycle", () => {
   });
 
   test("happy state flow, autosave, pause, resume, and complete twice", async () => {
-    await createBankQuestion();
     const { token } = await register("Flow User");
+    await createBankQuestion();
     const created = await createInterview(token);
     const id = created.body.data.id;
 
@@ -508,8 +511,8 @@ describe("Phase 4 interview lifecycle", () => {
   });
 
   test("invalid transitions return 400 and completed cannot be started or autosaved", async () => {
-    await createBankQuestion();
     const { token } = await register("Invalid Flow");
+    await createBankQuestion();
     const created = await createInterview(token);
     const id = created.body.data.id;
 
@@ -539,8 +542,8 @@ describe("Phase 4 interview lifecycle", () => {
   });
 
   test("snapshot remains frozen after editing the question bank", async () => {
-    const bankQuestion = await createBankQuestion();
     const { token } = await register("Snapshot User");
+    const bankQuestion = await createBankQuestion();
     const created = await createInterview(token);
     const snapshotText = created.body.data.questions[0].text;
 
@@ -553,8 +556,8 @@ describe("Phase 4 interview lifecycle", () => {
   });
 
   test("delete removes the interview and owner only cascade", async () => {
-    await createBankQuestion();
     const { token } = await register("Delete User");
+    await createBankQuestion();
     const created = await createInterview(token);
 
     const deleted = await request(app)
@@ -565,8 +568,8 @@ describe("Phase 4 interview lifecycle", () => {
   });
 
   test("rapid-fire shortens snapshot time limits", async () => {
-    await createBankQuestion();
     const { token } = await register("Rapid User");
+    await createBankQuestion();
     const created = await createInterview(token, { style: "rapid-fire", clientId: "rapid-client" });
 
     expect(created.body.data.questions.length).toBeGreaterThan(0);

@@ -1,8 +1,6 @@
 import { GUEST_PROFILE_KEY } from '../../utils/authStorage';
 
 export function createGuestProfile() {
-  const existing = readGuestProfile();
-  if (existing) return existing;
   const profile = {
     guestId: globalThis.crypto.randomUUID(),
     createdAt: new Date().toISOString(),

@@ -6,11 +6,12 @@ const Skill = require("../models/Skill");
 const { generateQuestions } = require("../services/questionGenerator");
 const asyncHandler = require("../utils/asyncHandler");
 const ApiError = require("../utils/ApiError");
+const { recordDeletions } = require("../services/syncTombstones");
 const { sendSuccess, sendCreated, sendPaginated } = require("../utils/response");
 const { parsePagination, buildPagination } = require("../utils/pagination");
 
-function buildFilter(query) {
-  const filter = { isActive: true };
+function buildFilter(query, ownerId) {
+  const filter = { isActive: true, ownerId: new mongoose.Types.ObjectId(ownerId) };
   for (const key of ["category", "jobRole", "skill", "difficulty", "language"]) {
     if (query[key]) filter[key] = query[key];
   }
@@ -26,7 +27,7 @@ function buildFilter(query) {
 
 const listQuestions = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query);
-  const filter = buildFilter(req.query);
+  const filter = buildFilter(req.query, req.user.id);
   const [items, total] = await Promise.all([
     Question.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
     Question.countDocuments(filter)
@@ -41,7 +42,7 @@ const listQuestions = asyncHandler(async (req, res) => {
 
 const getQuestion = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, "Question not found");
-  const question = await Question.findOne({ _id: req.params.id, isActive: true });
+  const question = await Question.findOne({ _id: req.params.id, ownerId: req.user.id, isActive: true });
   if (!question) throw new ApiError(404, "Question not found");
   return sendSuccess(res, 200, "Question retrieved", question.toJSON());
 });
@@ -49,7 +50,7 @@ const getQuestion = asyncHandler(async (req, res) => {
 const listCategories = asyncHandler(async (req, res) => {
   const categories = await Category.find().sort({ key: 1 });
   const counts = await Question.aggregate([
-    { $match: { isActive: true } },
+    { $match: { isActive: true, ownerId: new mongoose.Types.ObjectId(req.user.id) } },
     { $group: { _id: "$category", count: { $sum: 1 } } }
   ]);
   const countMap = Object.fromEntries(counts.map((item) => [item._id, item.count]));
@@ -74,7 +75,7 @@ const listSkills = asyncHandler(async (req, res) => {
 
 const randomQuestions = asyncHandler(async (req, res) => {
   const count = Math.min(20, Math.max(1, parseInt(req.query.count, 10) || 5));
-  const filter = buildFilter(req.query);
+  const filter = buildFilter(req.query, req.user.id);
   const items = await Question.aggregate([{ $match: filter }, { $sample: { size: count } }]);
   return sendSuccess(res, 200, "Random questions retrieved", items.map((item) => {
     item.id = item._id.toString();
@@ -97,10 +98,10 @@ const generate = asyncHandler(async (req, res) => {
 
 const dashboard = asyncHandler(async (req, res) => {
   const [total, active, categoryCounts, difficultyCounts] = await Promise.all([
-    Question.countDocuments(),
-    Question.countDocuments({ isActive: true }),
-    Question.aggregate([{ $match: { isActive: true } }, { $group: { _id: "$category", count: { $sum: 1 } } }]),
-    Question.aggregate([{ $match: { isActive: true } }, { $group: { _id: "$difficulty", count: { $sum: 1 } } }])
+    Question.countDocuments({ ownerId: req.user.id }),
+    Question.countDocuments({ ownerId: req.user.id, isActive: true }),
+    Question.aggregate([{ $match: { ownerId: new mongoose.Types.ObjectId(req.user.id), isActive: true } }, { $group: { _id: "$category", count: { $sum: 1 } } }]),
+    Question.aggregate([{ $match: { ownerId: new mongoose.Types.ObjectId(req.user.id), isActive: true } }, { $group: { _id: "$difficulty", count: { $sum: 1 } } }])
   ]);
   return sendSuccess(res, 200, "Dashboard counts retrieved", {
     total,
@@ -126,7 +127,7 @@ const createQuestion = asyncHandler(async (req, res) => {
   await ensureReference(JobRole, req.body.jobRole, req.body.jobRole);
   if (req.body.skill) await ensureReference(Skill, req.body.skill.toLowerCase(), req.body.skill);
 
-  const question = await Question.create(req.body);
+  const question = await Question.create({ ...req.body, ownerId: req.user.id });
   return sendCreated(res, "Question created", question.toJSON());
 });
 
@@ -136,22 +137,27 @@ const updateQuestion = asyncHandler(async (req, res) => {
   await ensureReference(JobRole, req.body.jobRole, req.body.jobRole);
   if (req.body.skill) await ensureReference(Skill, req.body.skill.toLowerCase(), req.body.skill);
 
-  const question = await Question.findByIdAndUpdate(req.params.id, req.body, {
-    new: true,
-    runValidators: true
-  });
+  const question = await Question.findOneAndUpdate(
+    { _id: req.params.id, ownerId: req.user.id },
+    { ...req.body, ownerId: req.user.id },
+    {
+      new: true,
+      runValidators: true
+    }
+  );
   if (!question) throw new ApiError(404, "Question not found");
   return sendSuccess(res, 200, "Question updated", question.toJSON());
 });
 
 const deleteQuestion = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, "Question not found");
-  const question = await Question.findById(req.params.id);
+  const question = await Question.findOne({ _id: req.params.id, ownerId: req.user.id });
   if (!question) throw new ApiError(404, "Question not found");
 
   let used = false;
   if (mongoose.models.Interview) {
     used = Boolean(await mongoose.models.Interview.exists({
+      user: req.user.id,
       "questions.questionId": question.id
     }));
   }
@@ -160,6 +166,7 @@ const deleteQuestion = asyncHandler(async (req, res) => {
     question.isActive = false;
     await question.save();
   } else {
+    await recordDeletions(req.user.id, "Question", [question._id]);
     await question.deleteOne();
   }
   return sendSuccess(res, 200, used ? "Question archived" : "Question deleted", null);

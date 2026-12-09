@@ -3,6 +3,7 @@ const CONSTANTS = require("../config/constants");
 
 const snapshotQuestionSchema = new mongoose.Schema(
   {
+    ownerId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     questionId: { type: String, required: true },
     text: { type: String, required: true },
     expectedAnswer: { type: String, default: "" },

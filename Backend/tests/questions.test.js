@@ -7,6 +7,7 @@ const Question = require("../models/Question");
 const mockOllamaFetch = require("./mockOllamaFetch");
 
 let mongo;
+let activeUserId;
 
 beforeAll(async () => {
   mongo = await MongoMemoryServer.create();
@@ -25,6 +26,7 @@ afterEach(() => {
 beforeEach(async () => {
   await mongoose.connection.db.dropDatabase();
   mockOllamaFetch();
+  activeUserId = null;
 });
 
 async function register(name = "Student", role = "student") {
@@ -37,11 +39,13 @@ async function register(name = "Student", role = "student") {
   if (role === "admin") {
     await User.updateOne({ email }, { $set: { role: "admin" } });
   }
+  activeUserId = response.body.data.user.id;
   return response.body.data.token;
 }
 
 async function createQuestion(overrides = {}) {
   return Question.create({
+    ownerId: activeUserId,
     seedKey: `test-${Date.now()}-${Math.random()}`,
     text: "Explain how you would design a reliable REST API.",
     category: "technical",
@@ -61,6 +65,7 @@ async function createQuestion(overrides = {}) {
 
 describe("Phase 3 questions and admin", () => {
   test("list, categories, filters, search, and pagination", async () => {
+    const token = await register("Question List Owner");
     await createQuestion();
     await createQuestion({ category: "coding", text: "Explain a binary search implementation." });
     const Category = require("../models/Category");
@@ -69,36 +74,78 @@ describe("Phase 3 questions and admin", () => {
       { key: "coding", label: "Coding", description: "Coding" }
     ]);
 
-    const list = await request(app).get("/api/questions?page=1&limit=1");
+    const list = await request(app).get("/api/questions?page=1&limit=1").set("Authorization", `Bearer ${token}`);
     expect(list.status).toBe(200);
     expect(list.body.data).toHaveLength(1);
     expect(list.body.pagination.total).toBe(2);
 
-    const search = await request(app).get("/api/questions?search=REST");
+    const search = await request(app).get("/api/questions?search=REST").set("Authorization", `Bearer ${token}`);
     expect(search.status).toBe(200);
     expect(search.body.data.length).toBeGreaterThanOrEqual(1);
 
-    const categories = await request(app).get("/api/questions/categories");
+    const categories = await request(app).get("/api/questions/categories").set("Authorization", `Bearer ${token}`);
     expect(categories.status).toBe(200);
     expect(categories.body.data.find((item) => item.key === "technical").questionCount).toBe(1);
   });
 
   test("random has no duplicates and respects count", async () => {
+    const token = await register("Random Question Owner");
     await Promise.all([
       createQuestion({ seedKey: "random-1" }),
       createQuestion({ seedKey: "random-2", text: "How would you use SQL indexes effectively?" }),
       createQuestion({ seedKey: "random-3", text: "Describe your approach to code review." })
     ]);
 
-    const response = await request(app).get("/api/questions/random?count=3");
+    const response = await request(app)
+      .get("/api/questions/random?count=3")
+      .set("Authorization", `Bearer ${token}`);
     expect(response.status).toBe(200);
     expect(response.body.data).toHaveLength(3);
     expect(new Set(response.body.data.map((item) => item.id)).size).toBe(3);
   });
 
+  test("question lists and reads expose only the authenticated owner's questions", async () => {
+    const ownerToken = await register("Private Question Owner");
+    const ownedQuestion = await createQuestion({ seedKey: "private-owned-question" });
+    const ownerlessQuestion = await Question.create({
+      text: "A legacy question without an owner must remain hidden.",
+      category: "technical",
+      jobRole: "Software Engineer",
+      skill: "Node.js",
+      difficulty: "medium",
+      language: "en",
+      expectedAnswer: "This legacy question is not assigned to a user.",
+      timeLimitSeconds: 180,
+      source: "seed",
+      isActive: true
+    });
+    const otherToken = await register("Other Question Owner");
+
+    const otherList = await request(app)
+      .get("/api/questions")
+      .set("Authorization", `Bearer ${otherToken}`);
+    expect(otherList.status).toBe(200);
+    expect(otherList.body.data).toEqual([]);
+
+    const hiddenLegacy = await request(app)
+      .get("/api/questions")
+      .set("Authorization", `Bearer ${ownerToken}`);
+    expect(hiddenLegacy.body.data.map((item) => item.id)).toEqual([ownedQuestion.id]);
+
+    const foreignRead = await request(app)
+      .get(`/api/questions/${ownedQuestion.id}`)
+      .set("Authorization", `Bearer ${otherToken}`);
+    expect(foreignRead.status).toBe(404);
+
+    const ownerlessRead = await request(app)
+      .get(`/api/questions/${ownerlessQuestion.id}`)
+      .set("Authorization", `Bearer ${ownerToken}`);
+    expect(ownerlessRead.status).toBe(404);
+  });
+
   test("generate returns requested count and no duplicates", async () => {
-    await createQuestion();
     const token = await register("Generator");
+    await createQuestion();
     let generatedNumber = 0;
     jest.spyOn(global, "fetch").mockImplementation(async () => {
       generatedNumber += 1;
@@ -129,8 +176,11 @@ describe("Phase 3 questions and admin", () => {
   });
 
   test("categories static route is not treated as an id", async () => {
+    const token = await register("Category Owner");
     await createQuestion();
-    const response = await request(app).get("/api/questions/categories");
+    const response = await request(app)
+      .get("/api/questions/categories")
+      .set("Authorization", `Bearer ${token}`);
     expect(response.status).toBe(200);
   });
 
@@ -191,11 +241,13 @@ describe("Phase 3 questions and admin", () => {
   });
 
   test("seeder creates useful idempotent question data", async () => {
+    const token = await register("Seeder API Owner");
     const { seedData } = require("../seeders/index");
     const questionBank = require("../../Frontend/src/assets/seed/questions.bank.en.json");
     const localizedQuestionBank = require("../../Frontend/src/assets/seed/questions.localized.json");
     const roles = require("../seeders/data/roles.json");
     await createQuestion({
+      ownerId: undefined,
       seedKey: `technical-api-idempotency-${roles[0].key}-0`,
       text: `What does idempotency mean in an API? Consider this for the ${roles[0].label} role.`,
       source: "seed"
@@ -251,7 +303,15 @@ describe("Phase 3 questions and admin", () => {
       difficulty: filterSample.difficulty,
       language: filterSample.language
     };
-    const filtered = await request(app).get("/api/questions").query(filters);
+    await createQuestion({
+      ...filters,
+      text: "How do you test JavaScript functions safely?",
+      source: "bank"
+    });
+    const filtered = await request(app)
+      .get("/api/questions")
+      .set("Authorization", `Bearer ${token}`)
+      .query(filters);
     expect(filtered.status).toBe(200);
     expect(filtered.body.data.length).toBeGreaterThan(0);
     expect(filtered.body.data.every((item) => Object.entries(filters).every(([key, value]) => item[key] === value))).toBe(true);

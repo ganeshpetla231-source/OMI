@@ -5,6 +5,8 @@ const Resume = require("../models/Resume");
 const { parseResume } = require("./resumeParser");
 const ApiError = require("../utils/ApiError");
 const { parsePagination, buildPagination } = require("../utils/pagination");
+const { recordDeletions } = require("./syncTombstones");
+const cloudinarySyncService = require("./cloudinarySyncService");
 
 async function uploadResume(userId, file) {
   const resume = await Resume.create({
@@ -22,6 +24,7 @@ async function uploadResume(userId, file) {
   resume.extracted = parsed.extracted;
   resume.extractionStatus = parsed.extractionStatus;
   await resume.save();
+  void cloudinarySyncService.syncPending();
   return resume.toJSON();
 }
 
@@ -44,9 +47,15 @@ async function getResume(userId, id) {
 
 async function deleteResume(userId, id) {
   if (!mongoose.isValidObjectId(id)) throw new ApiError(404, "Resume not found");
-  const resume = await Resume.findOne({ _id: id, user: userId });
+  const resume = await Resume.findOne({ _id: id, user: userId })
+    .select("+cloudinaryPublicId +cloudinaryResourceType");
   if (!resume) throw new ApiError(404, "Resume not found");
 
+  await recordDeletions(userId, "Resume", [resume._id]);
+  await cloudinarySyncService.queueDeletion({
+    publicId: resume.cloudinaryPublicId,
+    resourceType: resume.cloudinaryResourceType
+  });
   if (resume.filePath) {
     try {
       await fs.unlink(resume.filePath);

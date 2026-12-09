@@ -1,9 +1,22 @@
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 
 const projectRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 dotenv.config({ path: path.join(projectRoot, '.env') });
+
+let backendEnv = {};
+try {
+  backendEnv = dotenv.parse(readFileSync(path.join(projectRoot, '..', 'Backend', '.env')));
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
+
+function cloudinaryValue(name) {
+  if (Object.prototype.hasOwnProperty.call(process.env, name)) return process.env[name];
+  return backendEnv[name] || '';
+}
 
 const ollamaUrl = new URL(process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(ollamaUrl.hostname)) {
@@ -23,6 +36,12 @@ if (maxPdfMb < 500) {
 export const config = {
   projectRoot,
   dataDir: path.join(projectRoot, 'data'),
+  backendAuthUrl: process.env.BACKEND_AUTH_URL || 'http://127.0.0.1:5000/api/auth/me',
+  cloudinary: {
+    cloudName: cloudinaryValue('CLOUDINARY_CLOUD_NAME'),
+    apiKey: cloudinaryValue('CLOUDINARY_API_KEY'),
+    apiSecret: cloudinaryValue('CLOUDINARY_API_SECRET')
+  },
   clientBuildDir: path.join(projectRoot, 'client', 'dist'),
   port: Number(process.env.PORT || 4174),
   ollamaBaseUrl: ollamaUrl.origin,

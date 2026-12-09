@@ -175,25 +175,25 @@ export function createDocumentProcessor({
   const cancelled = new Set();
   let running = false;
 
-  function throwIfCancelled(id) {
-    if (!cancelled.has(id)) return;
+  function throwIfCancelled(id, ownerId) {
+    if (!cancelled.has(`${ownerId}\u0000${id}`)) return;
     const error = new Error('PDF processing was cancelled because the document was deleted.');
     error.code = 'DOCUMENT_DELETION_REQUESTED';
     throw error;
   }
 
-  async function processDocument(id) {
+  async function processDocument(id, ownerId) {
     const filePath = path.join(uploadDirectory, `${id}.pdf`);
     let document;
     let reader;
     let removeUpload = false;
 
     try {
-      throwIfCancelled(id);
+      throwIfCancelled(id, ownerId);
       document = documentStorage.findMetadata
-        ? await documentStorage.findMetadata(id)
-        : await documentStorage.find(id);
-      if (!document) throw new Error('The uploaded document record could not be found.');
+        ? await documentStorage.findMetadata(id, ownerId)
+        : await documentStorage.find(id, ownerId);
+      if (!document || document.ownerId !== ownerId) throw new Error('The uploaded document record could not be found.');
       if (document.status === 'ready') return;
 
       reader = await openPdf(filePath);
@@ -211,7 +211,7 @@ export function createDocumentProcessor({
 
       let totalCharacters = Number(document.totalTextCharacters || 0);
       for (let pageNumber = Number(document.processedPages || 0) + 1; pageNumber <= reader.pageCount; pageNumber += 1) {
-        throwIfCancelled(id);
+        throwIfCancelled(id, ownerId);
         const page = await reader.getPage(pageNumber);
         if (typeof page.text !== 'string') {
           throw new Error(`Could not extract text from PDF page ${pageNumber}.`);
@@ -227,22 +227,23 @@ export function createDocumentProcessor({
         const savedChunks = [];
         for (let offset = 0; offset < chunks.length; offset += EMBEDDING_BATCH_SIZE) {
           const batch = chunks.slice(offset, offset + EMBEDDING_BATCH_SIZE);
-          const embeddings = await ollama.embed(batch.map((chunk) => chunk.text));
-          throwIfCancelled(id);
+          const embeddings = await ollama.embed(batch.map((chunk) => chunk.text), { ownerId });
+          throwIfCancelled(id, ownerId);
           if (!Array.isArray(embeddings) || embeddings.length !== batch.length
             || embeddings.some((embedding) => !Array.isArray(embedding) || embedding.length === 0)) {
             throw new Error('The local embedding model returned an invalid response.');
           }
           savedChunks.push(...batch.map((chunk, index) => ({
             id: randomUUID(),
+            ownerId,
             text: chunk.text,
             pages: chunk.pages,
             embedding: embeddings[index]
           })));
         }
 
-        throwIfCancelled(id);
-        await documentStorage.savePageChunks(id, pageNumber, savedChunks);
+        throwIfCancelled(id, ownerId);
+        await documentStorage.savePageChunks(id, pageNumber, savedChunks, ownerId);
         document.processedPages = pageNumber;
         document.totalTextCharacters = totalCharacters;
         document.chunkCount = Number(document.chunkCount || 0) + savedChunks.length;
@@ -279,13 +280,13 @@ export function createDocumentProcessor({
     running = true;
     try {
       while (queue.length) {
-        const { id, resolve } = queue.shift();
+        const { id, ownerId, resolve } = queue.shift();
         try {
-          await processDocument(id);
+          await processDocument(id, ownerId);
         } catch (error) {
           logger.error(`Could not persist PDF processing state for ${id}:`, error);
         } finally {
-          jobs.delete(id);
+          jobs.delete(`${ownerId}\u0000${id}`);
           resolve();
         }
       }
@@ -295,32 +296,35 @@ export function createDocumentProcessor({
     }
   }
 
-  function enqueue(id) {
-    if (jobs.has(id)) return jobs.get(id);
+  function enqueue(id, ownerId) {
+    if (typeof ownerId !== 'string' || !ownerId) throw new TypeError('An owner is required to process a PDF.');
+    const key = `${ownerId}\u0000${id}`;
+    if (jobs.has(key)) return jobs.get(key);
     let resolve;
     const promise = new Promise((done) => {
       resolve = done;
     });
-    jobs.set(id, promise);
-    queue.push({ id, resolve });
+    jobs.set(key, promise);
+    queue.push({ id, ownerId, resolve });
     void runQueue();
     return promise;
   }
 
-  async function cancel(id) {
-    cancelled.add(id);
+  async function cancel(id, ownerId) {
+    const key = `${ownerId}\u0000${id}`;
+    cancelled.add(key);
     try {
-      await jobs.get(id);
+      await jobs.get(key);
     } finally {
-      cancelled.delete(id);
+      cancelled.delete(key);
     }
   }
 
   async function recover() {
-    const documents = await documentStorage.list();
+    const documents = (await documentStorage.list()).filter((document) => document.ownerId);
     await Promise.all(documents
       .filter((document) => document.status === 'queued' || document.status === 'processing')
-      .map((document) => enqueue(document.id)));
+      .map((document) => enqueue(document.id, document.ownerId)));
     await Promise.all(documents
       .filter((document) => document.status === 'ready' || document.status === 'failed')
       .map((document) => unlinkIfPresent(path.join(uploadDirectory, `${document.id}.pdf`))));

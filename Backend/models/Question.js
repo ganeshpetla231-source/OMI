@@ -3,6 +3,7 @@ const CONSTANTS = require("../config/constants");
 
 const questionSchema = new mongoose.Schema(
   {
+    ownerId: { type: mongoose.Schema.Types.ObjectId, ref: "User", index: true },
     seedKey: { type: String, index: true },
     text: { type: String, required: true, trim: true, minlength: 10, maxlength: 500 },
     question: { type: String, trim: true, minlength: 10, maxlength: 500 },

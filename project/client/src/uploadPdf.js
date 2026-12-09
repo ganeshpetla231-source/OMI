@@ -1,6 +1,7 @@
 export function uploadPdf(form, onProgress) {
   return new Promise((resolve, reject) => {
     const request = new globalThis.XMLHttpRequest();
+    request.withCredentials = true;
     request.open('POST', '/api/documents/upload');
     request.upload.addEventListener('progress', (event) => {
       if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));

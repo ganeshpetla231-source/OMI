@@ -7,6 +7,7 @@ let unauthorizedHandler = null;
 export const apiClient = axios.create({
   baseURL: localServiceUrl(import.meta.env.VITE_API_URL || '/api'),
   timeout: 15_000,
+  withCredentials: true,
   headers: { 'Content-Type': 'application/json' },
 });
 

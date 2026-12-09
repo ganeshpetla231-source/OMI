@@ -3,20 +3,22 @@
 ## Prerequisites
 
 - Node.js 20 LTS or newer
-- MongoDB Community Server for local/offline use, or MongoDB Atlas
+- MongoDB Community Server for local/offline use
+- Optional MongoDB Atlas account for background sync
 - npm
 
 ## Setup
 
 1. `cd Backend`
 2. Copy `.env.example` to `.env`.
-3. Set `PORT`, `HOST`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CLIENT_URLS`, and `MAX_FILE_SIZE_MB`. `HOST` defaults to `127.0.0.1`; database hosts must be loopback addresses. The example allows the Vite origins `http://localhost:5173` and `http://localhost:5174`.
+3. Set `PORT`, `HOST`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CLIENT_URLS`, and `MAX_FILE_SIZE_MB`. `HOST` defaults to `127.0.0.1`; `MONGODB_URI` must point to a loopback MongoDB server. Optionally set `MONGODB_ATLAS_URI` for background synchronization; it is not required for startup or local use. The example allows the Vite origins `http://localhost:5173` and `http://localhost:5174`.
 4. `npm install`
 5. `npm run seed`
 6. `npm run dev`
 
-For local/offline use: `MONGODB_URI=mongodb://127.0.0.1:27017/omi`.
-For Atlas: use an Atlas connection string and keep credentials only in `.env`.
+`MONGODB_URI=mongodb://127.0.0.1:27017/omi` is the primary database for all normal reads and writes. Keep `MONGODB_ATLAS_URI` optional and put its credentials only in the ignored `.env` file. When configured, Atlas sync runs in the background and retries after connection failures. Local data is authoritative; matching Atlas records are updated from local data. Explicit deletions are retained as sync tombstones so deleted records are not imported again.
+
+Cloudinary is an optional private backup for uploaded resume files. Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in the ignored `Backend/.env`; leaving them blank does not affect local uploads or offline startup. Uploads are stored locally first, then backed up in the background as authenticated assets. Failed backups retry, and deleting a resume queues its Cloudinary copy for deletion.
 
 ## Scripts
 

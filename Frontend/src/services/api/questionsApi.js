@@ -65,15 +65,24 @@ export const realQuestionsApi = {
   async list(filters = {}) {
     const response = await apiClient.get('/questions', { params: listParams(filters) });
     const result = normalizeListResponse(response);
+    if (!result.items.length) {
+      const local = await localQuestionsApi.list(filters);
+      return { ...local, offline: false };
+    }
     await cacheQuestions(result.items);
     return result;
   },
 
   async getById(id) {
-    const response = await apiClient.get(`/questions/${encodeURIComponent(id)}`);
-    const item = response.data?.question || response.data?.item || response.data;
-    await cacheQuestions([item]);
-    return { item, offline: false };
+    try {
+      const response = await apiClient.get(`/questions/${encodeURIComponent(id)}`);
+      const item = response.data?.question || response.data?.item || response.data;
+      await cacheQuestions([item]);
+      return { item, offline: false };
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      return { item: await getLocalQuestionById(id), offline: false };
+    }
   },
 
   async getCategories() {
@@ -112,6 +121,10 @@ export const realQuestionsApi = {
   async random(filters = {}) {
     const response = await apiClient.get('/questions/random', { params: { ...listParams(filters), count: filters.count || 1 } });
     const result = normalizeListResponse(response);
+    if (!result.items.length) {
+      const local = await localQuestionsApi.random(filters);
+      return { ...local, offline: false };
+    }
     await cacheQuestions(result.items);
     return result;
   },

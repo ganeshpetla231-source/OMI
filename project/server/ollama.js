@@ -179,10 +179,10 @@ export function createOllamaClient({
   const embeddingCache = new Map();
   const maxCachedEmbeddings = 256;
 
-  function cacheEmbedding(text, vector) {
+  function cacheEmbedding(key, text, vector) {
     if (text.length > 500) return;
-    if (embeddingCache.has(text)) embeddingCache.delete(text);
-    embeddingCache.set(text, [...vector]);
+    if (embeddingCache.has(key)) embeddingCache.delete(key);
+    embeddingCache.set(key, [...vector]);
     if (embeddingCache.size > maxCachedEmbeddings) {
       embeddingCache.delete(embeddingCache.keys().next().value);
     }
@@ -227,6 +227,51 @@ export function createOllamaClient({
     return (data.models || []).map((model) => model.name);
   }
 
+  async function unloadModels(modelNames) {
+    const names = new Set(modelNames.filter((name) => typeof name === 'string' && name.trim()));
+    if (!names.size) return;
+
+    let response;
+    try {
+      response = await fetchImpl(`${baseUrl}/api/ps`, { signal: AbortSignal.timeout(5000) });
+    } catch (error) {
+      throw new AppError(503, 'OLLAMA_OFFLINE', `Could not check running Ollama models: ${error.message}`);
+    }
+    if (!response.ok) {
+      throw new AppError(502, 'OLLAMA_ERROR', `Could not check running Ollama models (${response.status}).`);
+    }
+
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama returned an unreadable running-model list.');
+    }
+    if (!Array.isArray(data.models)) {
+      throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama returned an invalid running-model list.');
+    }
+
+    for (const model of data.models) {
+      if (typeof model?.name !== 'string' || !names.has(model.name)) continue;
+      let unloadResponse;
+      try {
+        unloadResponse = await fetchImpl(`${baseUrl}/api/generate`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ model: model.name, prompt: '', stream: false, keep_alive: 0 }),
+          signal: AbortSignal.timeout(30000)
+        });
+      } catch (error) {
+        throw new AppError(503, 'OLLAMA_OFFLINE', `Could not release local model ${model.name}: ${error.message}`);
+      }
+      if (!unloadResponse.ok) {
+        const detail = await unloadResponse.text();
+        throw new AppError(502, 'OLLAMA_ERROR', `Could not release local model ${model.name} (${unloadResponse.status}): ${detail.slice(0, 200)}`);
+      }
+      await unloadResponse.text();
+    }
+  }
+
   async function requireModel(modelName) {
     const models = await listModels();
     const available = models.some((name) => name === modelName || name === `${modelName}:latest`);
@@ -235,22 +280,23 @@ export function createOllamaClient({
     }
   }
 
-  async function embed(texts) {
+  async function embed(texts, { ownerId = 'system' } = {}) {
     const results = new Array(texts.length);
     const missing = [];
     for (let index = 0; index < texts.length; index += 1) {
       const text = texts[index];
+      const key = `${ownerId}\u0000${text}`;
       const cached = typeof text === 'string' && text.length <= 500
-        ? embeddingCache.get(text)
+        ? embeddingCache.get(key)
         : null;
       if (cached) {
-        embeddingCache.delete(text);
-        embeddingCache.set(text, cached);
+        embeddingCache.delete(key);
+        embeddingCache.set(key, cached);
         results[index] = [...cached];
       } else {
-        const existing = missing.find((entry) => entry.text === text);
+        const existing = missing.find((entry) => entry.text === text && entry.ownerId === ownerId);
         if (existing) existing.indexes.push(index);
-        else missing.push({ text, indexes: [index] });
+        else missing.push({ text, ownerId, indexes: [index] });
       }
     }
     if (missing.length === 0) return results;
@@ -274,7 +320,7 @@ export function createOllamaClient({
     for (let index = 0; index < missing.length; index += 1) {
       const item = missing[index];
       const embedding = result.embeddings[index];
-      cacheEmbedding(item.text, embedding);
+      cacheEmbedding(`${item.ownerId}\u0000${item.text}`, item.text, embedding);
       for (const resultIndex of item.indexes) results[resultIndex] = [...embedding];
     }
     return results;
@@ -359,7 +405,7 @@ export function createOllamaClient({
     return timings;
   }
 
-  return { listModels, requireModel, embed, chat, streamChat, chatModel, embeddingModel };
+  return { listModels, unloadModels, requireModel, embed, chat, streamChat, chatModel, embeddingModel };
 }
 
 export const ollama = createOllamaClient();

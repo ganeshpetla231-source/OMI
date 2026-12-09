@@ -1,4 +1,4 @@
-import { localSpeechApiBase } from '../localSpeechApi';
+import { localServiceRequest, localSpeechApiBase } from '../localSpeechApi';
 
 async function responseError(response) {
   let body = null;
@@ -11,7 +11,7 @@ async function responseError(response) {
 }
 
 export async function getInterviewerModels() {
-  const response = await fetch(`${localSpeechApiBase}/interviewer/models`);
+  const response = await localServiceRequest(`${localSpeechApiBase}/interviewer/models`);
   if (!response.ok) throw await responseError(response);
   const result = await response.json();
   if (!Array.isArray(result.models)
@@ -23,7 +23,7 @@ export async function getInterviewerModels() {
 }
 
 export async function prepareInterviewerModel(model) {
-  const response = await fetch(`${localSpeechApiBase}/interviewer/warmup`, {
+  const response = await localServiceRequest(`${localSpeechApiBase}/interviewer/warmup`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ model }),
@@ -37,7 +37,7 @@ export async function prepareInterviewerModel(model) {
 }
 
 export async function streamInterviewerChat(payload, { signal, onEvent } = {}) {
-  const response = await fetch(`${localSpeechApiBase}/interviewer/chat`, {
+  const response = await localServiceRequest(`${localSpeechApiBase}/interviewer/chat`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),

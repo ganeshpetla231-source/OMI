@@ -14,6 +14,9 @@ import { chunkPages, retrieveTopChunks } from './rag.js';
 import { buildReport, evaluateInterviewAnswer, generateQuestion } from './interviews.js';
 import { speech as defaultSpeech } from './speech.js';
 import { createAIInterviewer } from './ai-interviewer.js';
+import { createOwnerMiddleware, expireGuestCookie } from './owner.js';
+import { speechStorage as defaultSpeechStorage } from './storage.js';
+import { cloudinarySync as defaultCloudinarySync } from './cloudinarySync.js';
 
 function sendEvent(response, event, data) {
   response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -51,6 +54,13 @@ export function createApp({
   interviewer: interviewerOverride,
   uploadDirectory = path.join(config.dataDir, 'uploads'),
   speechUploadDirectory = path.join(config.dataDir, 'speech-uploads'),
+  speechArchiveDirectory = path.join(config.dataDir, 'speech-archive'),
+  speechStorage = defaultSpeechStorage,
+  cloudinarySync = defaultCloudinarySync,
+  guestSecretPath = path.join(config.dataDir, '.guest-cookie-secret'),
+  backendAuthUrl = config.backendAuthUrl,
+  fetchImpl = fetch,
+  verifyToken,
   uploadLimitBytes = config.maxPdfMb * 1024 * 1024,
   speechUploadLimitBytes = config.maxSpeechSegmentMb * 1024 * 1024
 } = {}) {
@@ -58,6 +68,11 @@ export function createApp({
   const interviewer = interviewerOverride || createAIInterviewer({ ollama, documentStorage });
   app.locals.interviewer = interviewer;
   app.use(express.json({ limit: '8mb' }));
+  app.post('/api/guest/logout', (request, response) => {
+    expireGuestCookie(request, response);
+    response.status(204).end();
+  });
+  app.use('/api', createOwnerMiddleware({ backendAuthUrl, guestSecretPath, fetchImpl, verifyToken }));
 
   const receivePdf = multer({
     storage: multer.diskStorage({
@@ -188,6 +203,22 @@ export function createApp({
       if (header.toString('ascii', 0, 4) !== 'RIFF' || header.toString('ascii', 8, 12) !== 'WAVE') {
         throw new AppError(415, 'INVALID_AUDIO_FORMAT', 'The recorded audio must be a valid WAV file.');
       }
+      await fsPromises.mkdir(speechArchiveDirectory, { recursive: true });
+      const archivedPath = path.join(speechArchiveDirectory, `${request.uploadId}.wav`);
+      await fsPromises.copyFile(request.file.path, archivedPath);
+      try {
+        await speechStorage.save({
+          id: request.uploadId,
+          ownerId: request.ownerId,
+          filePath: archivedPath,
+          uploadedAt: new Date().toISOString(),
+          cloudinaryStatus: 'pending'
+        });
+      } catch (error) {
+        await removeUpload(archivedPath);
+        throw error;
+      }
+      void cloudinarySync.syncNow();
       transcript = await speech.transcribe(request.file.path, {
         language: request.body?.language,
         prompt: request.body?.prompt
@@ -223,42 +254,56 @@ export function createApp({
 
   app.post('/api/interviewer/chat', async (request, response, next) => {
     try {
-      await interviewer.stream(request.body || {}, response);
+      await interviewer.stream(request.body || {}, response, request.ownerId);
     } catch (error) {
       next(error);
     }
   });
 
   app.get('/api/documents', async (_request, response) => {
-    const documents = await documentStorage.list();
+    const documents = (await documentStorage.list(_request.ownerId))
+      .filter((document) => document.ownerId === _request.ownerId);
     response.json(documents.map(summarizeDocument));
   });
 
-  async function deleteDocument(id) {
+  async function findOwnedDocument(id, ownerId, includeChunks = false) {
     const document = documentStorage.findMetadata
-      ? await documentStorage.findMetadata(id)
-      : await documentStorage.find(id);
+      ? await documentStorage.findMetadata(id, ownerId)
+      : await documentStorage.find(id, ownerId);
+    if (!document || document.ownerId !== ownerId) return null;
+    return includeChunks && documentStorage.find
+      ? documentStorage.find(id, ownerId)
+      : document;
+  }
+
+  async function deleteDocument(id, ownerId) {
+    const document = await findOwnedDocument(id, ownerId);
     if (!document) return null;
-    await documentProcessor.cancel?.(id);
+    await cloudinarySync.queueDeletion(document);
+    await documentProcessor.cancel?.(id, ownerId);
     await removeUpload(path.join(uploadDirectory, `${id}.pdf`));
     if (typeof documentStorage.remove !== 'function') {
       throw new Error('Local document storage does not support deletion.');
     }
-    return documentStorage.remove(id);
+    const removed = await documentStorage.remove(id, ownerId);
+    await cloudinarySync.queueDeletion(removed);
+    return removed;
   }
 
-  app.delete('/api/documents', async (_request, response) => {
-    const documents = await documentStorage.list();
+  app.delete('/api/documents', async (request, response) => {
+    const documents = (await documentStorage.list(request.ownerId))
+      .filter((document) => document.ownerId === request.ownerId);
     let deleted = 0;
     for (const document of documents) {
-      if (await deleteDocument(document.id)) deleted += 1;
+      if (await deleteDocument(document.id, request.ownerId)) deleted += 1;
     }
     response.json({ deleted });
   });
 
   app.delete('/api/documents/:id', async (request, response) => {
-    const document = await deleteDocument(request.params.id);
-    response.json({ deleted: Boolean(document) });
+    const document = await deleteDocument(request.params.id, request.ownerId);
+    if (!document) throw new AppError(404, 'DOCUMENT_NOT_FOUND', 'That PDF is no longer in the local library.');
+    response.json({ deleted: true });
   });
 
   app.post('/api/documents/upload', streamPdfUpload, async (request, response) => {
@@ -278,6 +323,7 @@ export function createApp({
       .slice(0, 180) || 'uploaded.pdf';
     const document = {
       id: request.uploadId,
+      ownerId: request.ownerId,
       name,
       uploadedAt: new Date().toISOString(),
       pageCount: 0,
@@ -288,6 +334,7 @@ export function createApp({
       ready: false,
       status: 'queued',
       error: null,
+      cloudinaryStatus: 'pending',
       chunks: []
     };
 
@@ -298,16 +345,15 @@ export function createApp({
       throw error;
     }
 
-    void documentProcessor.enqueue(document.id).catch((error) => {
+    void documentProcessor.enqueue(document.id, request.ownerId).catch((error) => {
       console.error(`Could not queue PDF processing for ${document.id}:`, error);
     });
+    void cloudinarySync.syncNow();
     response.status(202).json(summarizeDocument(document));
   });
 
   app.get('/api/documents/:id/processing', async (request, response) => {
-    const document = documentStorage.findMetadata
-      ? await documentStorage.findMetadata(request.params.id)
-      : await documentStorage.find(request.params.id);
+    const document = await findOwnedDocument(request.params.id, request.ownerId);
     if (!document) throw new AppError(404, 'DOCUMENT_NOT_FOUND', 'That PDF is no longer in the local library.');
     response.json(summarizeDocument(document));
   });
@@ -332,15 +378,17 @@ export function createApp({
     if (chunks.length === 0) {
       throw new AppError(400, 'EMPTY_PDF', 'No readable text was found in this PDF.');
     }
-    const embeddings = await ollama.embed(chunks.map((chunk) => chunk.text));
+    const embeddings = await ollama.embed(chunks.map((chunk) => chunk.text), { ownerId: request.ownerId });
     const document = {
       id: randomUUID(),
+      ownerId: request.ownerId,
       name: name.trim().slice(0, 180),
       uploadedAt: new Date().toISOString(),
       pageCount: pages.length,
       chunkCount: chunks.length,
       chunks: chunks.map((chunk, index) => ({
         id: randomUUID(),
+        ownerId: request.ownerId,
         text: chunk.text,
         pages: chunk.pages,
         embedding: embeddings[index]
@@ -375,11 +423,11 @@ export function createApp({
       let chunks = [];
       if (documentId) {
         let stageStarted = performance.now();
-        document = await documentStorage.find(documentId);
+        document = await findOwnedDocument(documentId, request.ownerId, true);
         timings.documentLoadMs = Math.round(performance.now() - stageStarted);
         if (!document) throw new AppError(404, 'DOCUMENT_NOT_FOUND', 'That PDF is no longer in the local library.');
         stageStarted = performance.now();
-        const [queryEmbedding] = await ollama.embed([question]);
+        const [queryEmbedding] = await ollama.embed([question], { ownerId: request.ownerId });
         timings.queryEmbeddingMs = Math.round(performance.now() - stageStarted);
         stageStarted = performance.now();
         chunks = retrieveTopChunks([document], queryEmbedding, 3);
@@ -464,7 +512,8 @@ export function createApp({
   });
 
   app.get('/api/interviews', async (_request, response) => {
-    const interviews = await interviewStorage.list();
+    const interviews = (await interviewStorage.list(_request.ownerId))
+      .filter((interview) => interview.ownerId === _request.ownerId);
     response.json(interviews.map(({ id, topic, difficulty, turns, pendingTurn, pendingSkip, skippedQuestions, status, createdAt }) => ({
       id,
       topic,
@@ -494,9 +543,9 @@ export function createApp({
     let sourceText = '';
     let sourcePages = [];
     if (documentId) {
-      const document = await documentStorage.find(documentId);
+      const document = await findOwnedDocument(documentId, request.ownerId, true);
       if (!document) throw new AppError(404, 'DOCUMENT_NOT_FOUND', 'That PDF is no longer in the local library.');
-      const [topicEmbedding] = await ollama.embed([topic]);
+      const [topicEmbedding] = await ollama.embed([topic], { ownerId: request.ownerId });
       const relevant = retrieveTopChunks([document], topicEmbedding, 5).filter((chunk) => chunk.similarity >= 0.22);
       if (relevant.length === 0) {
         throw new AppError(422, 'TOPIC_NOT_IN_PDF', 'The selected PDF has no relevant content for this topic. Choose a related topic or start without a PDF.');
@@ -508,6 +557,7 @@ export function createApp({
     const question = await generateQuestion(ollama, { topic, difficulty, sourceText });
     const interview = {
       id: randomUUID(),
+      ownerId: request.ownerId,
       topic,
       difficulty,
       questionIndex: 1,
@@ -536,8 +586,8 @@ export function createApp({
   });
 
   app.post('/api/interviews/:id/answer', async (request, response) => {
-    const interview = await interviewStorage.find(request.params.id);
-    if (!interview) throw new AppError(404, 'INTERVIEW_NOT_FOUND', 'Interview not found.');
+    const interview = await interviewStorage.find(request.params.id, request.ownerId);
+    if (!interview || interview.ownerId !== request.ownerId) throw new AppError(404, 'INTERVIEW_NOT_FOUND', 'Interview not found.');
     const answer = typeof request.body?.answer === 'string' ? request.body.answer.trim() : '';
     if (!answer || answer.length > 5000) {
       throw new AppError(400, 'INVALID_ANSWER', 'Enter an answer up to 5,000 characters.');
@@ -587,6 +637,7 @@ export function createApp({
         throw new AppError(409, 'QUESTION_CHANGED', 'The current interview question changed. Reopen the session before submitting.');
       }
       pendingTurn = {
+        ownerId: request.ownerId,
         questionIndex: interview.questionIndex,
         question: interview.currentQuestion,
         answer,
@@ -633,6 +684,7 @@ export function createApp({
       ...feedback.covered_topics.map((item) => item.trim())
     ])];
     interview.turns.push({
+      ownerId: request.ownerId,
       questionIndex: pendingTurn.questionIndex,
       question: pendingTurn.question,
       answer: pendingTurn.answer,
@@ -659,8 +711,8 @@ export function createApp({
   });
 
   app.post('/api/interviews/:id/skip', async (request, response) => {
-    const interview = await interviewStorage.find(request.params.id);
-    if (!interview) throw new AppError(404, 'INTERVIEW_NOT_FOUND', 'Interview not found.');
+    const interview = await interviewStorage.find(request.params.id, request.ownerId);
+    if (!interview || interview.ownerId !== request.ownerId) throw new AppError(404, 'INTERVIEW_NOT_FOUND', 'Interview not found.');
     if (interview.pendingTurn) {
       throw new AppError(409, 'ANSWER_PENDING', 'Resume the saved answer before skipping this question.');
     }
@@ -694,6 +746,7 @@ export function createApp({
         throw new AppError(409, 'QUESTION_CHANGED', 'The current interview question changed. Reopen the session before skipping.');
       }
       pendingSkip = {
+        ownerId: request.ownerId,
         questionIndex: interview.questionIndex,
         question: interview.currentQuestion,
         savedAt: new Date().toISOString()
@@ -726,7 +779,7 @@ export function createApp({
     });
     interview.skippedQuestions = [
       ...skippedQuestions,
-      { ...pendingSkip, skippedAt: new Date().toISOString() }
+      { ...pendingSkip, ownerId: request.ownerId, skippedAt: new Date().toISOString() }
     ];
     delete interview.pendingSkip;
     interview.questionIndex = pendingSkip.questionIndex + 1;
@@ -741,8 +794,8 @@ export function createApp({
   });
 
   app.post('/api/interviews/:id/end', async (request, response) => {
-    const interview = await interviewStorage.find(request.params.id);
-    if (!interview) throw new AppError(404, 'INTERVIEW_NOT_FOUND', 'Interview not found.');
+    const interview = await interviewStorage.find(request.params.id, request.ownerId);
+    if (!interview || interview.ownerId !== request.ownerId) throw new AppError(404, 'INTERVIEW_NOT_FOUND', 'Interview not found.');
     if (interview.pendingTurn || interview.pendingSkip) {
       throw new AppError(409, 'PENDING_INTERVIEW_ACTION', 'Resume the saved answer or skipped question before ending this interview.');
     }
@@ -756,8 +809,8 @@ export function createApp({
   });
 
   app.get('/api/interviews/:id/report', async (request, response) => {
-    const interview = await interviewStorage.find(request.params.id);
-    if (!interview) throw new AppError(404, 'INTERVIEW_NOT_FOUND', 'Interview not found.');
+    const interview = await interviewStorage.find(request.params.id, request.ownerId);
+    if (!interview || interview.ownerId !== request.ownerId) throw new AppError(404, 'INTERVIEW_NOT_FOUND', 'Interview not found.');
     if (interview.status !== 'completed') {
       throw new AppError(409, 'INTERVIEW_IN_PROGRESS', 'Finish the interview before opening its report.');
     }
@@ -765,8 +818,8 @@ export function createApp({
   });
 
   app.get('/api/interviews/:id', async (request, response) => {
-    const interview = await interviewStorage.find(request.params.id);
-    if (!interview) throw new AppError(404, 'INTERVIEW_NOT_FOUND', 'Interview not found.');
+    const interview = await interviewStorage.find(request.params.id, request.ownerId);
+    if (!interview || interview.ownerId !== request.ownerId) throw new AppError(404, 'INTERVIEW_NOT_FOUND', 'Interview not found.');
     response.json({
       id: interview.id,
       topic: interview.topic,

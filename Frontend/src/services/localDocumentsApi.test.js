@@ -14,7 +14,10 @@ describe('local PDF API', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(deleteAllLocalDocuments()).resolves.toEqual({ deleted: 2 });
-    expect(fetchMock).toHaveBeenCalledWith('/coach-api/documents', { method: 'DELETE' });
+    expect(fetchMock).toHaveBeenCalledWith('/coach-api/documents', expect.objectContaining({
+      method: 'DELETE',
+      credentials: 'include',
+    }));
   });
 
   it('surfaces local service errors instead of claiming data was deleted', async () => {

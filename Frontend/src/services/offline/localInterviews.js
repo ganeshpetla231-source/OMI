@@ -7,37 +7,12 @@ import {
   saveInterviewSnapshot,
 } from './localInterviewStore';
 
-const LEGACY_KEYS = ['talkready_local_interviews', 'talkready_interviews'];
 const LEGACY_MIGRATION_KEY = 'legacy-local-interviews-migrated';
-let migrationPromise;
 
 async function migrateLegacyLocalStorage() {
-  if (!migrationPromise) {
-    migrationPromise = (async () => {
-      if ((await getRecord('meta', LEGACY_MIGRATION_KEY))?.value) return;
-      for (const key of LEGACY_KEYS) {
-        const saved = localStorage.getItem(key);
-        if (!saved) continue;
-        const interviews = JSON.parse(saved);
-        if (!Array.isArray(interviews)) throw new Error('Saved interview history is invalid.');
-        for (const interview of interviews) {
-          if (!interview?.id || await getInterviewSnapshot(interview.id)) continue;
-          await saveInterviewSnapshot({
-            interview,
-            answers: {},
-            currentIndex: Number(interview.currentIndex) || 0,
-            elapsedSeconds: Number(interview.elapsedSeconds) || 0,
-            questionElapsedSeconds: 0,
-          });
-        }
-      }
-      await putRecord('meta', { key: LEGACY_MIGRATION_KEY, value: true });
-    })().catch((error) => {
-      migrationPromise = null;
-      throw error;
-    });
+  if (!(await getRecord('meta', LEGACY_MIGRATION_KEY))?.value) {
+    await putRecord('meta', { key: LEGACY_MIGRATION_KEY, value: true });
   }
-  await migrationPromise;
 }
 
 export function createInterviewError(message, status = 400, code = 'INVALID_INTERVIEW_STATE') {

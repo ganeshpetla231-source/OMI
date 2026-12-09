@@ -32,7 +32,7 @@ async function submitAnswer(userId, interviewId, payload) {
     voiceMetrics: payload.voiceMetrics
   });
 
-  const existing = await Answer.findOne({ interview: interview._id, questionId: payload.questionId });
+  const existing = await Answer.findOne({ interview: interview._id, user: userId, questionId: payload.questionId });
   if (existing) {
     existing.answerText = answerText;
     existing.status = skipped ? "skipped" : "answered";

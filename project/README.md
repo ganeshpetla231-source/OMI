@@ -1,6 +1,6 @@
 # OMI — Offline Mock Interview
 
-A local-only PDF Q&A and mock-interview app. The React/Vite interface and Express API run on this computer; Ollama serves the chat and embedding models locally. PDF uploads stream to local disk, then PDF.js and bundled English/Telugu OCR process pages in the local server. No cloud API, CDN, web fonts, or telemetry are used.
+A local-first PDF Q&A and mock-interview app. The React/Vite interface and Express API run on this computer; Ollama serves the chat and embedding models locally. PDF uploads stream to local disk, then PDF.js and bundled English/Telugu OCR process pages in the local server. Cloudinary is optional and is used only as a private background backup when its credentials are configured in `Backend/.env`; uploads continue to work locally without internet or Cloudinary credentials.
 
 ## Requirements
 
@@ -23,7 +23,7 @@ start.bat
 
 Open <http://127.0.0.1:4174>. Keep Ollama running; on Windows, its desktop app normally starts the local service. Ports, local model names, and asset sources are configured in `.env`. The app uses retrieval over the PDF; setup does not train a model.
 
-The app accepts PDFs up to 500 MB and 2,000 pages, with numeric upload progress. Uploads are streamed to `data/uploads/`; pages are processed one at a time in the local server, with page progress and chunks saved after each page. An interrupted job resumes when the server starts again. A document can be used as soon as its first chunks are embedded. Scanned pages use local English and Telugu OCR. Completed text and page-aware embeddings are stored locally under `data/`; temporary uploaded PDFs are removed after processing. Password-protected and invalid PDFs report explicit errors.
+The app accepts PDFs up to 500 MB and 2,000 pages, with numeric upload progress. Uploads are streamed to `data/uploads/`; pages are processed one at a time in the local server, with page progress and chunks saved after each page. An interrupted job resumes when the server starts again. A document can be used as soon as its first chunks are embedded. Scanned pages use local English and Telugu OCR. Completed text, page-aware embeddings, and uploaded PDFs are retained locally under `data/`. When Cloudinary is configured, PDF and WAV backups run in the background as authenticated assets and retry after connection failures. Password-protected and invalid PDFs report explicit errors.
 
 Offline PDF Coach answers use only the most relevant PDF excerpts and display their source pages. If the PDF does not contain enough information, the app says so instead of filling the gap with general knowledge.
 
@@ -33,7 +33,7 @@ Start an interview with a topic, difficulty, and optional PDF. Questions are gen
 
 ## Local voice
 
-Use **Hear question** to play a question with the configured local Piper voice. Record an answer in clips up to 30 seconds; pause/resume a clip or add multiple clips, then edit the locally transcribed text before submitting. The browser converts each clip to WAV and the local Whisper.cpp model transcribes it using the selected language; the Web Speech API and cloud services are not used. Grant microphone permission to the local app when the browser asks. Text entry remains available as a fallback. **Skip question** records the skipped question and asks a distinct next question.
+Use **Hear question** to play a question with the configured local Piper voice. Record an answer in clips up to 30 seconds; pause/resume a clip or add multiple clips, then edit the locally transcribed text before submitting. The browser converts each clip to WAV and the local Whisper.cpp model transcribes it using the selected language; the Web Speech API is not used. Local WAV copies are retained, and optional Cloudinary backups are private and asynchronous. Grant microphone permission to the local app when the browser asks. Text entry remains available as a fallback. **Skip question** records the skipped question and asks a distinct next question.
 
 ## Verify offline operation
 

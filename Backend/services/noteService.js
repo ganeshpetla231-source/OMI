@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const Note = require("../models/Note");
 const ApiError = require("../utils/ApiError");
 const { parsePagination, buildPagination } = require("../utils/pagination");
+const { recordDeletions } = require("./syncTombstones");
 
 async function createNote(userId, body) {
   return (await Note.create({ ...body, user: userId })).toJSON();
@@ -36,8 +37,10 @@ async function updateNote(userId, id, body) {
 
 async function deleteNote(userId, id) {
   if (!mongoose.isValidObjectId(id)) throw new ApiError(404, "Note not found");
-  const note = await Note.findOneAndDelete({ _id: id, user: userId });
+  const note = await Note.findOne({ _id: id, user: userId });
   if (!note) throw new ApiError(404, "Note not found");
+  await recordDeletions(userId, "Note", [note._id]);
+  await note.deleteOne();
   return null;
 }
 

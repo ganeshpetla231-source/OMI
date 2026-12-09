@@ -2,7 +2,7 @@ import seedQuestions from '../../assets/seed/questions.en.json';
 import communicationQuestions from '../../assets/seed/questions.communication.en.json';
 import questionBankQuestions from '../../assets/seed/questions.bank.en.json';
 import localizedQuestions from '../../assets/seed/questions.localized.json';
-import { deleteRecord, getAllRecords, getRecord, putRecord } from './db';
+import { deleteRecord, getAllRecords, getRecord, getCurrentOwnerScope, putRecord } from './db';
 import { chooseRandomQuestions, filterQuestions, paginateQuestions, uniqueQuestionValues } from '../../utils/questionData';
 
 const SEED_VERSION = 6;
@@ -13,7 +13,7 @@ const bundledQuestions = [...seedQuestions, ...communicationQuestions, ...questi
   difficulty: difficultyAliases[question.difficulty] || question.difficulty,
 }));
 
-let initializationPromise;
+const initializationPromises = new Map();
 
 function toMetadata(questionList) {
   return {
@@ -24,8 +24,9 @@ function toMetadata(questionList) {
 }
 
 export async function initializeQuestionCache() {
-  if (!initializationPromise) {
-    initializationPromise = (async () => {
+  const scope = getCurrentOwnerScope();
+  if (!initializationPromises.has(scope)) {
+    const initialization = (async () => {
       const clearedMarker = await getRecord('meta', 'questionCacheCleared');
       if (clearedMarker?.value === true) return;
       const seedMarker = await getRecord('meta', 'seedVersion');
@@ -41,11 +42,12 @@ export async function initializeQuestionCache() {
       for (const [key, items] of Object.entries(metadata)) await putRecord('meta', { key, items });
       await putRecord('meta', { key: 'seedVersion', value: SEED_VERSION });
     })().catch((error) => {
-      initializationPromise = null;
+      initializationPromises.delete(scope);
       throw error;
     });
+    initializationPromises.set(scope, initialization);
   }
-  return initializationPromise;
+  return initializationPromises.get(scope);
 }
 
 async function getQuestionsStore() {
@@ -69,7 +71,7 @@ export async function clearLocalQuestionCache() {
     }
   }
   await putRecord('meta', { key: 'questionCacheCleared', value: true });
-  initializationPromise = null;
+  initializationPromises.delete(getCurrentOwnerScope());
 }
 
 export async function removeCachedQuestion(id) {

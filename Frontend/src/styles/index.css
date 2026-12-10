@@ -1734,3 +1734,68 @@ html:not(.dark) .omi-ink-card__stroke--faint {
     display: none;
   }
 }
+
+/* Logged-in glass (cards, sidebar, top bar): tinted with the sunset photo's colours, sun glow boosted.
+   Top to bottom like the photo: blue-grey sky, golden clouds, orange band, pink cloud sea, brown hills.
+   The video still shows through the transparent glass. The home page uses the same glass below. */
+:root {
+  --sunset-sun: radial-gradient(circle at 70% 26%, rgb(255 250 240 / 62%) 0%, rgb(248 185 125 / 46%) 7%, rgb(243 145 78 / 20%) 22%, transparent 46%);
+  --sunset-tint: linear-gradient(180deg,
+    rgb(94 116 135 / 52%) 0%,
+    rgb(157 161 161 / 46%) 24%,
+    rgb(199 173 144 / 46%) 42%,
+    rgb(219 132 82 / 50%) 60%,
+    rgb(229 122 69 / 46%) 70%,
+    rgb(167 126 113 / 50%) 84%,
+    rgb(82 61 51 / 58%) 100%);
+  --sunset-base: rgb(255 255 255 / 10%);
+}
+
+.dark {
+  --sunset-base: rgb(8 12 24 / 34%);
+}
+
+.app-layout.app-layout--photo .glass-panel,
+.dark .app-layout.app-layout--photo .glass-panel,
+.app-layout.app-layout--photo .app-sidebar,
+.dark .app-layout.app-layout--photo .app-sidebar,
+.app-layout.app-layout--photo .app-topbar,
+.dark .app-layout.app-layout--photo .app-topbar,
+.app-layout.app-layout--photo .neu-raised,
+.dark .app-layout.app-layout--photo .neu-raised {
+  border-color: rgb(248 185 125 / 34%);
+  background:
+    var(--sunset-sun),
+    var(--sunset-tint),
+    linear-gradient(var(--sunset-base), var(--sunset-base));
+}
+
+/* The top bar is short, so the vertical bands would squeeze: use them left to right instead. */
+.app-layout.app-layout--photo .app-topbar,
+.dark .app-layout.app-layout--photo .app-topbar {
+  background:
+    radial-gradient(ellipse at 70% 50%, rgb(255 250 240 / 40%) 0%, rgb(248 185 125 / 30%) 12%, transparent 40%),
+    linear-gradient(90deg, rgb(94 116 135 / 52%) 0%, rgb(199 173 144 / 46%) 35%, rgb(219 132 82 / 50%) 65%, rgb(167 126 113 / 50%) 100%),
+    linear-gradient(var(--sunset-base), var(--sunset-base));
+}
+
+/* Home page: the same sunset glass on the motivation card, the feature cards, the top bar and the footer. */
+.home-page .glass-panel section[aria-label],
+.dark .home-page .glass-panel section[aria-label],
+.home-page .glass-panel .glass-panel,
+.dark .home-page .glass-panel .glass-panel {
+  border-color: rgb(248 185 125 / 34%);
+  background:
+    var(--sunset-sun),
+    var(--sunset-tint),
+    linear-gradient(var(--sunset-base), var(--sunset-base));
+}
+
+body.home-page-active .glass-navigation,
+.dark body.home-page-active .glass-navigation {
+  border-color: rgb(248 185 125 / 34%);
+  background:
+    radial-gradient(ellipse at 70% 50%, rgb(255 250 240 / 40%) 0%, rgb(248 185 125 / 30%) 12%, transparent 40%),
+    linear-gradient(90deg, rgb(94 116 135 / 52%) 0%, rgb(199 173 144 / 46%) 35%, rgb(219 132 82 / 50%) 65%, rgb(167 126 113 / 50%) 100%),
+    linear-gradient(var(--sunset-base), var(--sunset-base));
+}

@@ -350,3 +350,31 @@ video, canvas { width: 100%; }
   .dropzone { min-height: 136px; }
   .upload-card, .library, .qa-card, .interview-card { padding-top: 16px; padding-bottom: 16px; }
 }
+
+/* Sunset glass, the same colours as the main OMI app's cards (from the user's sunset photo, sun glow boosted). */
+:root {
+  --sunset-sun: radial-gradient(circle at 70% 26%, rgb(255 250 240 / 62%) 0%, rgb(248 185 125 / 46%) 7%, rgb(243 145 78 / 20%) 22%, transparent 46%);
+  --sunset-tint: linear-gradient(180deg,
+    rgb(94 116 135 / 52%) 0%,
+    rgb(157 161 161 / 46%) 24%,
+    rgb(199 173 144 / 46%) 42%,
+    rgb(219 132 82 / 50%) 60%,
+    rgb(229 122 69 / 46%) 70%,
+    rgb(167 126 113 / 50%) 84%,
+    rgb(82 61 51 / 58%) 100%);
+  --sunset-base: rgb(255 255 255 / 10%);
+}
+
+:root[data-theme="dark"] {
+  --sunset-base: rgb(8 12 24 / 34%);
+}
+
+.upload-card, .library, .qa-card, .interview-card {
+  border-color: rgb(248 185 125 / 34%);
+  background:
+    var(--sunset-sun),
+    var(--sunset-tint),
+    linear-gradient(var(--sunset-base), var(--sunset-base));
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  backdrop-filter: blur(14px) saturate(130%);
+}

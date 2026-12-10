@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Suspense } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HomeRoute } from './AppRoutes';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HomeRoute, resetAppOpeningForTests } from './AppRoutes';
 
 const mocks = vi.hoisted(() => ({
   auth: { isAuthenticated: false }
@@ -51,6 +51,10 @@ function renderHomeRoute(state) {
 }
 
 describe('HomeRoute', () => {
+  beforeEach(() => {
+    resetAppOpeningForTests();
+  });
+
   afterEach(() => {
     vi.clearAllMocks();
     mocks.auth.isAuthenticated = false;
@@ -64,8 +68,18 @@ describe('HomeRoute', () => {
     expect(screen.queryByText('Guest dashboard')).not.toBeInTheDocument();
   });
 
-  it('sends an authenticated user straight to the dashboard without the intro', async () => {
+  it('opens the app with the intro and then the homepage, even for a signed-in user', async () => {
     mocks.auth.isAuthenticated = true;
+    renderHomeRoute();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish intro' }));
+    expect(await screen.findByText('Public homepage')).toBeInTheDocument();
+    expect(screen.queryByText('Guest dashboard')).not.toBeInTheDocument();
+  });
+
+  it('sends a signed-in user to the dashboard on later visits to the root', async () => {
+    mocks.auth.isAuthenticated = true;
+    renderHomeRoute().unmount();
     renderHomeRoute();
 
     expect(screen.queryByRole('button', { name: 'Finish intro' })).not.toBeInTheDocument();

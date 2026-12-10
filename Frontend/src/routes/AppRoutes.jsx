@@ -49,14 +49,26 @@ function PageFallback() {
   );
 }
 
+// True until the home route has been shown once in this page load: opening the app always plays the
+// intro and then the home page, even for a user who is still signed in from a previous visit.
+let appOpening = true;
+
+export function resetAppOpeningForTests() {
+  appOpening = true;
+}
+
 export function HomeRoute() {
   const { isAuthenticated } = useAuth();
   const location = useLocation();
+  const [isAppOpening] = useState(() => appOpening && !location.state?.skipIntro);
   // A guest who signs out has already seen the intro, so they come straight back to the home page.
   const [introComplete, setIntroComplete] = useState(() => Boolean(location.state?.skipIntro));
-  // A signed-in user goes straight to the dashboard; the intro is only for visitors.
-  if (!introComplete && !isAuthenticated) return <IntroScreen onComplete={() => setIntroComplete(true)} />;
-  return isAuthenticated
+  useEffect(() => {
+    appOpening = false;
+  }, []);
+  // Later visits to "/" in the same session: a signed-in user goes straight to the dashboard.
+  if (!introComplete && (isAppOpening || !isAuthenticated)) return <IntroScreen onComplete={() => setIntroComplete(true)} />;
+  return isAuthenticated && !isAppOpening
     ? <AppLayout><DashboardPage /></AppLayout>
     : (
       <AIInterviewerProvider>
@@ -123,6 +135,11 @@ function QuestionCacheBootstrap() {
 
 export function AppRoutes() {
   const { loading, restoreError } = useAuth();
+  const location = useLocation();
+  // The opening intro is only for an app that opens on the home page; opening another page first ends it.
+  useEffect(() => {
+    if (location.pathname !== ROUTES.HOME) appOpening = false;
+  }, [location.pathname]);
   return (
     <>
       <QuestionCacheBootstrap />

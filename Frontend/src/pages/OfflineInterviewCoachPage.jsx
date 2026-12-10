@@ -110,10 +110,6 @@ export default function OfflineInterviewCoachPage() {
         </Button>
       </header>
 
-      <p className="glass-panel rounded-lg border p-3 text-sm text-muted dark:text-muted-dark">
-        {t('offlineCoach.localServiceNotice')}
-      </p>
-
       <iframe
         ref={frameRef}
         src={frameSrc}

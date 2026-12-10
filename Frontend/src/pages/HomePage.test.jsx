@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import HomePage from './HomePage';
@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
     isAuthenticated: false,
     isGuest: false,
     user: null,
-    continueAsGuest: vi.fn()
+    continueAsGuest: vi.fn(),
+    logout: vi.fn(() => Promise.resolve())
   },
   toast: { success: vi.fn(), error: vi.fn() }
 }));
@@ -126,6 +127,40 @@ describe('HomePage', () => {
     render(<MemoryRouter><HomePage /></MemoryRouter>);
 
     expect(screen.getByRole('link', { name: 'layout.dashboard' })).toHaveAttribute('href', ROUTES.DASHBOARD);
+  });
+
+  it('shows the sign-in buttons, with no welcome line or dashboard link, to a signed-in user', () => {
+    mocks.auth.isAuthenticated = true;
+    mocks.auth.user = { name: 'Bala' };
+    render(<MemoryRouter><HomePage /></MemoryRouter>);
+
+    expect(screen.getByRole('link', { name: /home.primaryAction/ })).toHaveAttribute('href', ROUTES.REGISTER);
+    expect(screen.getByRole('link', { name: 'home.secondaryAction' })).toHaveAttribute('href', ROUTES.LOGIN);
+    expect(screen.getByRole('button', { name: 'home.guestAction' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'layout.dashboard' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/home.welcome/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Bala/)).not.toBeInTheDocument();
+  });
+
+  it('signs a signed-in user out before opening create account', async () => {
+    mocks.auth.isAuthenticated = true;
+    render(<MemoryRouter><HomePage /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole('link', { name: /home.primaryAction/ }));
+
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith(ROUTES.REGISTER, { replace: true }));
+    expect(mocks.auth.logout).toHaveBeenCalledOnce();
+  });
+
+  it('signs a signed-in user out before continuing as a guest', async () => {
+    mocks.auth.isAuthenticated = true;
+    render(<MemoryRouter><HomePage /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole('button', { name: 'home.guestAction' }));
+
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith(ROUTES.DASHBOARD));
+    expect(mocks.auth.logout).toHaveBeenCalledOnce();
+    expect(mocks.auth.continueAsGuest).toHaveBeenCalledOnce();
   });
 });
 

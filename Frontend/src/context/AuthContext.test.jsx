@@ -118,7 +118,7 @@ describe('AuthContext', () => {
       authApi.logout.mockResolvedValue({});
       renderAtDashboard();
       await user.click(await screen.findByRole('button', { name: 'Log out' }));
-      expect(await screen.findByText('Sign in page')).toBeInTheDocument();
+      expect(await screen.findByText('Home page without intro')).toBeInTheDocument();
     } finally {
       fetchMock.mockRestore();
     }

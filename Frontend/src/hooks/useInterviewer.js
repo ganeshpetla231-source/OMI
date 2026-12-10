@@ -263,7 +263,7 @@ export function useInterviewer() {
     }
   }, [commitSession]);
 
-  const sendMessage = useCallback(async (rawText, context = {}, { onSentence, settings = {} } = {}) => {
+  const sendMessage = useCallback(async (rawText, context = {}, { onSentence, settings = {}, hidden = false } = {}) => {
     const message = String(rawText || '').trim();
     if (!message || sending) return;
     const requestMode = MODES.includes(settings.mode) ? settings.mode : mode;
@@ -278,7 +278,7 @@ export function useInterviewer() {
 
     let current = sessionRef.current;
     if (!current) current = newSession(requestMode, requestDifficulty, model, requestSkill, requestRole, requestLanguage);
-    const userMessage = { id: newId(), role: 'user', content: message, createdAt: new Date().toISOString() };
+    const userMessage = { id: newId(), role: 'user', content: message, createdAt: new Date().toISOString(), ...(hidden ? { hidden: true } : {}) };
     const userMessages = [...current.messages, userMessage];
     current = {
       ...current,

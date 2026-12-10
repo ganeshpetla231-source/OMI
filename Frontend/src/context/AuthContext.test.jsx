@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../components/ui/Toast';
 import { AuthContext, AuthProvider, useAuth } from './AuthContext';
@@ -29,6 +29,11 @@ function AuthControls() {
       <button type="button" onClick={() => auth.logout()}>Log out</button>
     </div>
   );
+}
+
+function HomeProbe() {
+  const location = useLocation();
+  return <p>Home page{location.state?.skipIntro ? ' without intro' : ''}</p>;
 }
 
 function renderAuth() {
@@ -80,6 +85,45 @@ describe('AuthContext', () => {
     expect(authApi.getMe).not.toHaveBeenCalled();
   });
 
+  it('sends a guest to the home page, and an account to sign in, after logging out', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    const renderAtDashboard = () => render(
+      <MemoryRouter initialEntries={['/dashboard']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LanguageProvider>
+          <ToastProvider>
+            <AuthProvider>
+              <Routes>
+                <Route path="/" element={<HomeProbe />} />
+                <Route path="/login" element={<p>Sign in page</p>} />
+                <Route path="*" element={<AuthControls />} />
+              </Routes>
+            </AuthProvider>
+          </ToastProvider>
+        </LanguageProvider>
+      </MemoryRouter>,
+    );
+    try {
+      localStorage.setItem(GUEST_MODE_KEY, 'true');
+      const guestView = renderAtDashboard();
+      await user.click(await screen.findByRole('button', { name: 'Log out' }));
+      expect(await screen.findByText('Home page without intro')).toBeInTheDocument();
+      expect(screen.queryByText('Sign in page')).not.toBeInTheDocument();
+      expect(localStorage.getItem(GUEST_MODE_KEY)).toBeNull();
+      guestView.unmount();
+
+      localStorage.setItem(TOKEN_KEY, 'saved-token');
+      localStorage.setItem(USER_KEY, JSON.stringify({ id: 'user-1', name: 'Account User' }));
+      authApi.getMe.mockResolvedValue({ id: 'user-1', name: 'Account User' });
+      authApi.logout.mockResolvedValue({});
+      renderAtDashboard();
+      await user.click(await screen.findByRole('button', { name: 'Log out' }));
+      expect(await screen.findByText('Sign in page')).toBeInTheDocument();
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
   it('persists the returned account and token after registration', async () => {
     const user = userEvent.setup();
     const account = { id: 'user-1', name: 'Sam User', role: 'student' };
@@ -112,6 +156,18 @@ describe('AuthContext', () => {
 
     expect(await screen.findByText('Authenticated')).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(USER_KEY))).toEqual(cachedUser);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the saved session when the API is briefly rate limited', async () => {
+    const cachedUser = { id: 'user-busy', name: 'Busy User', role: 'student' };
+    localStorage.setItem(TOKEN_KEY, 'saved-token');
+    localStorage.setItem(USER_KEY, JSON.stringify(cachedUser));
+    authApi.getMe.mockRejectedValue(Object.assign(new Error('Too many requests, please try again later'), { status: 429 }));
+    renderAuth();
+
+    expect(await screen.findByText('Authenticated')).toBeInTheDocument();
+    expect(localStorage.getItem(TOKEN_KEY)).toBe('saved-token');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 

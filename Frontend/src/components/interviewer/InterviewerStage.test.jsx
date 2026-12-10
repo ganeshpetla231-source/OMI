@@ -7,21 +7,26 @@ describe('InterviewerStage', () => {
     vi.restoreAllMocks();
   });
 
-  it('preloads each local clip, reports progress, and reflects speaker state', async () => {
-    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  it('loads the character video, reports progress, and plays it only while speaking', async () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
     const onReady = vi.fn();
     const { container, rerender } = render(
       <InterviewerStage state="thinking" caption="Preparing your practice." onReady={onReady} />,
     );
 
     expect(screen.getByText('OMI 9999 · 0%')).toBeInTheDocument();
-    const videos = container.querySelectorAll('video[src^="/avik/"]');
-    expect(videos).toHaveLength(6);
-    expect(videos[0]).toHaveClass('object-contain');
-    act(() => videos.forEach((video) => fireEvent.loadedData(video)));
+    const videos = container.querySelectorAll('video');
+    expect(videos).toHaveLength(1);
+    const video = videos[0];
+    expect(video).toHaveAttribute('src', '/omi-character/character.mp4');
+    expect(video).toHaveAttribute('poster', '/omi-character/character.jpg');
+    expect(video).toHaveClass('object-contain');
+    act(() => fireEvent.loadedData(video));
 
     await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
+    expect(pause).toHaveBeenCalled();
+    expect(play).not.toHaveBeenCalled();
     expect(screen.getByText('THINKING')).toBeInTheDocument();
     expect(screen.getByText('Preparing your practice.')).toBeInTheDocument();
 
@@ -37,8 +42,8 @@ describe('InterviewerStage', () => {
     );
     expect(screen.getByText('SPEAKING · OMI 9999 · Panel')).toBeInTheDocument();
     expect(container.querySelector('.avik-wave')).toHaveClass('avik-wave--active');
-    expect(container.querySelector('video[src="/avik/talking.mp4"]').style.transform).toContain('scale(1.028)');
-    expect(container.querySelector('.interviewer-mouth--animated')).toBeNull();
-    expect(Number(container.querySelector('svg ellipse').getAttribute('ry'))).toBeCloseTo(5.76);
+    expect(video.style.transform).toContain('scale(1.028)');
+    await waitFor(() => expect(play).toHaveBeenCalled());
+    expect(container.querySelector('svg ellipse')).toBeNull();
   });
 });

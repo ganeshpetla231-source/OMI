@@ -112,7 +112,9 @@ async function findFallbackQuestion(
   askedQuestions,
   coverageComplete,
   currentQuestion = null,
-  sourceText = ''
+  sourceText = '',
+  language = 'en',
+  onFallback
 ) {
   const topicLabel = topic.trim().replace(/[?.!]+$/u, '');
   const referenceSentences = sourceText
@@ -131,7 +133,28 @@ async function findFallbackQuestion(
   ];
   for (const candidate of candidates) {
     if (!await repeatsAskedQuestion(ollama, candidate, askedQuestions, coverageComplete, currentQuestion)) {
-      return candidate;
+      if (language === 'en') return candidate;
+      const translated = await ollama.chat([
+        {
+          role: 'system',
+          content: 'Translate the interview question into the selected language using its native script. Return exactly one short question, without an introduction. Keep common technical terms in English.'
+        },
+        { role: 'user', content: candidate }
+      ], {
+        language,
+        options: { temperature: 0, num_predict: 96 },
+        onFallback
+      });
+      const questionText = translated.replace(/\s+/gu, ' ').trim();
+      if (!questionText || questionText.length > 240 || containsRoleArtifact(questionText)
+        || questionText.split(/\s+/u).length > 25
+        || questionText.split(/[.!?।]+/u).filter(Boolean).length > 1) {
+        continue;
+      }
+      const question = `${questionText.replace(/[?.!।]+$/u, '')}?`;
+      if (!await repeatsAskedQuestion(ollama, question, askedQuestions, coverageComplete, currentQuestion)) {
+        return question;
+      }
     }
   }
   return null;
@@ -185,6 +208,7 @@ export function parseEvaluation(content, { isFinal = false } = {}) {
 export async function evaluateInterviewAnswer(ollama, {
   topic,
   difficulty,
+  language = 'en',
   question,
   answer,
   sourceText = '',
@@ -193,20 +217,23 @@ export async function evaluateInterviewAnswer(ollama, {
   coveredTopics = [],
   weakAreas = [],
   round = 1,
-  coverageComplete = false
+  coverageComplete = false,
+  onFallback
 }) {
+  const outputLanguage = { en: 'English', te: 'Telugu', hi: 'Hindi' }[language] || language;
   const referenceText = relevantReferenceText(question, sourceText);
   let latestEvaluation;
   const messages = [
     {
       role: 'system',
-      content: 'Evaluate only what the candidate actually says in their answer to the current question. Reference excerpts are only for checking correctness; they are not evidence that the candidate mentioned a fact. Do not invent strengths or gaps, and never list a point the answer already states as missing. If the answer does not address the question, score 0. Good and missing must be concise declarative statements about the candidate answer, never questions, copied interview questions, page references, or topic labels. Calibrate scores: 0 empty or wholly irrelevant; 1–3 mostly incorrect; 4–6 partially correct with important omissions; 7–8 clear and accurate with minor gaps; 9–10 complete and strong. Return only JSON matching the schema. Keep good and missing to at most two short items, each under 20 words. Keep better_answer to at most two sentences and 45 words; no markdown, code blocks, or examples. Keep next_question to one concise question under 20 words. Keep covered_topics to at most three concepts actually demonstrated in the answer. Scores below 7 need one specific missing item; scores above 0 need one specific good item; score 0 has no good items.'
+      content: `Evaluate only what the candidate actually says in their answer to the current question. Reference excerpts are only for checking correctness; they are not evidence that the candidate mentioned a fact. Do not invent strengths or gaps, and never list a point the answer already states as missing. If the answer does not address the question, score 0. Good and missing must be concise declarative statements about the candidate answer, never questions, copied interview questions, page references, or topic labels. Calibrate scores: 0 empty or wholly irrelevant; 1–3 mostly incorrect; 4–6 partially correct with important omissions; 7–8 clear and accurate with minor gaps; 9–10 complete and strong. Return only JSON matching the schema. Keep good and missing to at most two short items, each under 20 words. Keep better_answer to at most two sentences and 45 words; no markdown, code blocks, or examples. Keep next_question to one concise question under 20 words. Keep covered_topics to at most three concepts actually demonstrated in the answer. Scores below 7 need one specific missing item; scores above 0 need one specific good item; score 0 has no good items. Write every natural-language value in ${outputLanguage}, using its native script. The candidate may use Latin transliteration; understand it, but reply in the selected language. Preserve common technical terms in English when appropriate.`
     },
     {
       role: 'user',
       content: [
         `Topic: ${topic}`,
         `Difficulty: ${difficulty}`,
+        `Output language: ${outputLanguage}`,
         `Interview round: ${round}`,
         `Coverage was already complete: ${coverageComplete ? 'yes' : 'no'}`,
         `CURRENT QUESTION:\n${question}`,
@@ -224,13 +251,14 @@ export async function evaluateInterviewAnswer(ollama, {
       ? [
         {
           role: 'system',
-          content: 'Use only the candidate answer to evaluate the current question; reference text is not proof the candidate said something. Return only the required JSON. good/missing must be concise declarative statements about the answer, not questions or copied history. Never invent a strength or gap. Provide better_answer in at most two sentences and 45 words, no markdown. Provide one new next_question under 20 words.'
+          content: `Use only the candidate answer to evaluate the current question; reference text is not proof the candidate said something. Return only the required JSON. good/missing must be concise declarative statements about the answer, not questions or copied history. Never invent a strength or gap. Provide better_answer in at most two sentences and 45 words, no markdown. Provide one new next_question under 20 words. Write every natural-language value in ${outputLanguage}, using its native script.`
         },
         {
           role: 'user',
           content: [
             `Topic: ${topic}`,
             `Difficulty: ${difficulty}`,
+            `Output language: ${outputLanguage}`,
             `CURRENT QUESTION:\n${question}`,
             `CANDIDATE ANSWER (judge this text only):\n${answer}`,
             referenceText ? `REFERENCE EXCERPTS (not candidate statements):\n${referenceText}` : '',
@@ -249,7 +277,9 @@ export async function evaluateInterviewAnswer(ollama, {
           repeat_penalty: attempt === 0 ? 1.15 : 1.2,
           num_predict: 512
         },
-        think: false
+        think: false,
+        language,
+        onFallback
       });
     } catch (error) {
       const isTokenRepeatError = error instanceof AppError
@@ -284,19 +314,24 @@ export async function evaluateInterviewAnswer(ollama, {
             ? await generateQuestion(ollama, {
               topic,
               difficulty,
+              language,
               sourceText,
               askedQuestions,
               coveredTopics: [...coveredTopics, ...latestEvaluation.covered_topics],
               weakAreas: [...weakAreas, ...latestEvaluation.missing],
               round,
-              coverageComplete: coverageComplete || latestEvaluation.coverage_complete
+              coverageComplete: coverageComplete || latestEvaluation.coverage_complete,
+              onFallback
             })
             : await findFallbackQuestion(
               ollama,
               topic,
               askedQuestions,
               coverageComplete,
-              askedQuestions.at(-1) || null
+              askedQuestions.at(-1) || null,
+              '',
+              language,
+              onFallback
             );
           if (nextQuestion) return { ...latestEvaluation, next_question: nextQuestion };
         }
@@ -361,24 +396,26 @@ export async function generateQuestion(ollama, {
   coveredTopics = [],
   weakAreas = [],
   round = 1,
-  coverageComplete = false
+  coverageComplete = false,
+  onFallback
 }) {
+  const outputLanguage = { en: 'English', te: 'Telugu', hi: 'Hindi' }[language] || language;
   const recentQuestions = askedQuestions.slice(-12);
   const recentCoveredTopics = coveredTopics.slice(-30);
   const previousWeakAreas = weakAreas.slice(-8);
   const messages = [
     {
       role: 'system',
-      content: activityType === 'active-listening'
+      content: `${activityType === 'active-listening'
         ? "You are running an active-listening exercise based on a short story in the reference excerpt. Ask exactly one concise question in one sentence and no more than 25 words about a specific story detail that has not already been asked. Use the candidate's previous answer, when present, to choose a useful follow-up about a different detail. Do not repeat the story, reveal the answer, or ask general interview questions. No introductions, numbering, role labels, emoji, or extra questions."
-        : 'Create exactly one short interview question in one sentence, no more than 25 words. Match the requested difficulty and topic and use reference excerpts when supplied. When a previous answer is provided, ask a meaningful follow-up that probes an uncovered detail, rationale, or result. Ask about one concept only. No examples, second requests, introductions, numbering, role labels, emoji, or extra questions.'
+        : 'Create exactly one short interview question in one sentence, no more than 25 words. Match the requested difficulty and topic and use reference excerpts when supplied. When a previous answer is provided, ask a meaningful follow-up that probes an uncovered detail, rationale, or result. Ask about one concept only. No examples, second requests, introductions, numbering, role labels, emoji, or extra questions.'} Write the question in ${outputLanguage}, using its native script. Understand user input in Latin transliteration and preserve common technical terms in English.`
     },
     {
       role: 'user',
       content: [
         `Topic: ${topic}`,
         `Difficulty: ${difficulty}`,
-        `Output language: ${language}`,
+        `Output language: ${outputLanguage}`,
         previousAnswer ? `Candidate's previous answer:\n${previousAnswer.slice(0, 2000)}` : '',
         `Interview round: ${round}`,
         `Coverage complete: ${coverageComplete ? 'yes' : 'no'}`,
@@ -399,7 +436,9 @@ export async function generateQuestion(ollama, {
         temperature: attempt > 0 ? 0.7 : (recentQuestions.length ? 0.6 : 0.2),
         num_predict: 96
       },
-      think: false
+      think: false,
+      language,
+      onFallback
     });
     try {
       const value = JSON.parse(content);
@@ -438,7 +477,9 @@ export async function generateQuestion(ollama, {
       askedQuestions,
       coverageComplete,
       null,
-      sourceText
+      sourceText,
+      language,
+      onFallback
     );
     if (fallback) return fallback;
   }

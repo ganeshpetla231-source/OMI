@@ -119,7 +119,6 @@
     "title": "Offline PDF interview coach",
     "description": "Upload a PDF to practise one question at a time. Your document, answers, and local models stay on this computer.",
     "backToSetup": "Back to interview setup",
-    "localServiceNotice": "Runs locally at 127.0.0.1:4174. Use npm run dev from the OMI project root to start all services.",
     "frameTitle": "Offline PDF interview coach"
   },
   "practice": {
@@ -503,6 +502,7 @@
     "recognitionUnsupported": "This browser cannot record microphone audio for local transcription. Choose Text mode.",
     "synthesisUnsupported": "Local speech output is not available. Choose Text mode.",
     "voiceEnglishOnly": "The installed local Piper voice speaks English only. Choose English or Text mode.",
+    "voiceLanguageUnavailable": "The selected language's local Piper voice is unavailable. Choose Text mode or install its voice.",
     "speechServiceUnavailable": "The local speech service or its models are unavailable. Start OMI services or choose Text mode.",
     "microphoneUnsupported": "This browser does not provide microphone access. Choose Text mode instead.",
     "voiceModeUnavailableTitle": "Voice interviews are not available yet",

@@ -3,6 +3,7 @@ import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, UserRound } from 'lucide-r
 import { ROUTES } from '../../config/routes';
 import { Button } from '../ui/Button';
 import { ThemeToggle } from './ThemeToggle';
+import { LanguageSelector } from './LanguageSelector';
 
 export function Header({
   collapsed,
@@ -67,6 +68,7 @@ export function Header({
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
+        <LanguageSelector />
         <ThemeToggle />
         <div className="relative">
           <Button

@@ -44,6 +44,7 @@ describe('useSpeechSynthesis', () => {
     expect(synthesizeLocalSpeech).toHaveBeenCalledWith(
       'Tell me about yourself.',
       expect.objectContaining({ aborted: false }),
+      'en',
     );
     expect(audioInstance.playbackRate).toBe(1.2);
     await act(async () => { audioInstance.onended(); });
@@ -51,10 +52,17 @@ describe('useSpeechSynthesis', () => {
     expect(result.current.speaking).toBe(false);
   });
 
-  it('does not request an unsupported non-English Piper voice', async () => {
+  it('uses the selected local Piper voice for non-English speech', async () => {
     const { result } = renderHook(() => useSpeechSynthesis({ language: 'te' }));
-    await expect(result.current.speak('నమస్కారం')).resolves.toBe(false);
-    await waitFor(() => expect(result.current.error).toBe('voiceUnavailable'));
-    expect(synthesizeLocalSpeech).not.toHaveBeenCalled();
+    let spoken;
+    act(() => { spoken = result.current.speak('నమస్కారం'); });
+    await waitFor(() => expect(audioInstance).not.toBeNull());
+    expect(synthesizeLocalSpeech).toHaveBeenCalledWith(
+      'నమస్కారం',
+      expect.objectContaining({ aborted: false }),
+      'te',
+    );
+    await act(async () => { audioInstance.onended(); });
+    await expect(spoken).resolves.toBe(true);
   });
 });

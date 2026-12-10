@@ -14,6 +14,10 @@ function finalChatContent(content) {
   return content.trim();
 }
 
+function sameModelName(left, right) {
+  return left === right || left === `${right}:latest` || right === `${left}:latest`;
+}
+
 function createAnswerFilter(onToken) {
   let pending = '';
   let mode = 'unknown';
@@ -38,7 +42,14 @@ function createAnswerFilter(onToken) {
           mode = 'answer';
           continue;
         }
-        return;
+        // No marker yet. Hold back only while the reply could still be opening a <think> or </think>
+        // block; once it plainly starts with answer text, stream it immediately. Waiting for a marker
+        // that never comes held back the whole reply, so the interviewer looked silent until the model
+        // had finished generating, and its first-word timer then switched to the fallback model.
+        const start = pending.trimStart();
+        if (!start || THINK_OPEN.startsWith(start) || THINK_CLOSE.startsWith(start)) return;
+        mode = 'answer';
+        continue;
       }
 
       if (mode === 'thinking') {
@@ -162,7 +173,10 @@ function createJsonStringFilter(fieldName, onToken) {
 
   return {
     push,
-    finish() {
+    // `truncated` means the model stopped at its token limit. An answer that had already started
+    // is kept as it is (it has been shown to the user) instead of failing the whole request.
+    finish({ truncated = false } = {}) {
+      if (truncated && started) return;
       if (!started || !finished || escaped || unicodeDigits !== null) {
         throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama returned an incomplete answer.');
       }
@@ -173,11 +187,107 @@ function createJsonStringFilter(fieldName, onToken) {
 export function createOllamaClient({
   baseUrl = config.ollamaBaseUrl,
   chatModel = config.chatModel,
+  languageModels = config.languageModels,
   embeddingModel = config.embeddingModel,
   fetchImpl = fetch
 } = {}) {
   const embeddingCache = new Map();
   const maxCachedEmbeddings = 256;
+  const chatModels = new Set([
+    chatModel,
+    config.interviewerModel,
+    config.interviewerFallbackModel,
+    'omi-qwen3-interview-finetuned:latest',
+    'qwen2.5vl:3b',
+    ...Object.values(languageModels || {})
+  ].filter(Boolean));
+  let operationQueue = Promise.resolve();
+
+  function modelForLanguage(language) {
+    return languageModels?.[language] || chatModel;
+  }
+
+  function languagePrompt(messages, language, retry = false) {
+    if (!['te', 'hi'].includes(language)) return messages;
+    const instruction = language === 'te'
+      ? 'Reply only in Telugu using Telugu script. Never write Telugu with Latin letters. Keep replies short and simple; common technical terms may remain in English.'
+      : 'Reply only in Hindi using Devanagari script. Never write Hindi with Latin letters. Keep replies short and simple; common technical terms may remain in English.';
+    const retryInstruction = retry
+      ? '\nYour previous answer did not satisfy the required native script. Rewrite the entire response in the required script. Do not output ???.'
+      : '';
+    const systemIndex = messages.findIndex((message) => message.role === 'system');
+    if (systemIndex < 0) return [{ role: 'system', content: `${instruction}${retryInstruction}` }, ...messages];
+    return messages.map((message, index) => index === systemIndex
+      ? { ...message, content: `${instruction}\n${message.content}${retryInstruction}` }
+      : message);
+  }
+
+  function validLanguageResponse(content, language) {
+    if (language === 'te') return /[\u0c00-\u0c7f]/u.test(content) && !/\?{3,}/u.test(content);
+    if (language === 'hi') return /[\u0900-\u097f]/u.test(content) && !/\?{3,}/u.test(content);
+    return true;
+  }
+
+  function fallbackMessage(language) {
+    if (language === 'te') return 'తెలుగు మోడల్ అందుబాటులో లేదు; English మోడల్‌తో కొనసాగిస్తున్నాం.';
+    if (language === 'hi') return 'हिन्दी मॉडल उपलब्ध नहीं है; English मॉडल से जारी रख रहे हैं।';
+    return 'The selected local model is unavailable; continuing with the English model.';
+  }
+
+  async function runningModelNames() {
+    let response;
+    try {
+      response = await fetchImpl(`${baseUrl}/api/ps`, { signal: AbortSignal.timeout(5000) });
+    } catch (error) {
+      throw new AppError(503, 'OLLAMA_OFFLINE', `Could not check running Ollama models: ${error.message}`);
+    }
+    if (!response.ok) {
+      throw new AppError(502, 'OLLAMA_ERROR', `Could not check running Ollama models (${response.status}).`);
+    }
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama returned an unreadable running-model list.');
+    }
+    if (!Array.isArray(data.models)) {
+      throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama returned an invalid running-model list.');
+    }
+    return data.models
+      .map((model) => model?.name)
+      .filter((name) => typeof name === 'string');
+  }
+
+  async function withExclusiveModel(modelName, operation) {
+    const previousOperation = operationQueue;
+    let releaseOperation;
+    operationQueue = new Promise((resolve) => { releaseOperation = resolve; });
+    await previousOperation;
+    try {
+      if (modelName !== embeddingModel) chatModels.add(modelName);
+      await requireModel(modelName);
+      const running = await runningModelNames();
+      const unrelatedModels = running.filter((name) => (
+        !sameModelName(name, modelName)
+        && !sameModelName(name, embeddingModel)
+        && ![...chatModels].some((managedModel) => sameModelName(name, managedModel))
+      ));
+      if (unrelatedModels.length) {
+        throw new AppError(409, 'MODEL_MEMORY_BUSY', 'Another Ollama model is using memory. Close it and retry this local response.');
+      }
+      const competingModels = modelName === embeddingModel
+        ? []
+        : running.filter((name) => (
+          !sameModelName(name, embeddingModel)
+          && !sameModelName(name, modelName)
+          && [...chatModels].some((managedModel) => sameModelName(name, managedModel))
+        ));
+      await unloadModels(competingModels);
+      return await operation();
+    } finally {
+      releaseOperation();
+    }
+  }
 
   function cacheEmbedding(key, text, vector) {
     if (text.length > 500) return;
@@ -301,13 +411,14 @@ export function createOllamaClient({
     }
     if (missing.length === 0) return results;
 
-    await requireModel(embeddingModel);
-    const response = await request('/api/embed', {
-      model: embeddingModel,
-      input: missing.map((item) => item.text),
-      keep_alive: '30m'
+    const result = await withExclusiveModel(embeddingModel, async () => {
+      const response = await request('/api/embed', {
+        model: embeddingModel,
+        input: missing.map((item) => item.text),
+        keep_alive: '30m'
+      });
+      return response.json();
     });
-    const result = await response.json();
     if (!Array.isArray(result.embeddings)
       || result.embeddings.length !== missing.length
       || result.embeddings.some((embedding) => (
@@ -326,83 +437,176 @@ export function createOllamaClient({
     return results;
   }
 
-  async function chat(messages, { format, options, think = false, model = chatModel, signal } = {}) {
-    await requireModel(model);
-    const response = await request('/api/chat', {
-      model,
-      messages,
-      stream: false,
-      think,
-      keep_alive: '30m',
-      ...(format ? { format } : {}),
-      ...(options ? { options } : {})
-    }, { signal });
-    const result = await response.json();
-    if (typeof result.message?.content !== 'string') {
-      throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama returned an invalid chat response.');
+  async function chat(messages, {
+    format,
+    options,
+    think = false,
+    model,
+    language = 'en',
+    enforceLanguage = true,
+    fallbackModel = languageModels?.en || chatModel,
+    onFallback,
+    signal
+  } = {}) {
+    const selectedModel = model || modelForLanguage(language);
+    const callModel = async (targetModel, requestMessages) => withExclusiveModel(targetModel, async () => {
+      const response = await request('/api/chat', {
+        model: targetModel,
+        messages: requestMessages,
+        stream: false,
+        think,
+        keep_alive: '30m',
+        ...(format ? { format } : {}),
+        ...(options ? { options } : {})
+      }, { signal });
+      const result = await response.json();
+      if (typeof result.message?.content !== 'string') {
+        throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama returned an invalid chat response.');
+      }
+      return finalChatContent(result.message.content);
+    });
+
+    if (!['te', 'hi'].includes(language) || !enforceLanguage) {
+      try {
+        return await callModel(selectedModel, enforceLanguage ? languagePrompt(messages, language) : messages);
+      } catch (error) {
+        if (signal?.aborted || selectedModel === fallbackModel) throw error;
+        await onFallback?.(fallbackMessage(language));
+        return callModel(fallbackModel, messages);
+      }
     }
-    return finalChatContent(result.message.content);
+
+    try {
+      const firstResponse = await callModel(selectedModel, languagePrompt(messages, language));
+      if (validLanguageResponse(firstResponse, language)) return firstResponse;
+      const retriedResponse = await callModel(selectedModel, languagePrompt([
+        ...messages,
+        { role: 'assistant', content: firstResponse },
+        { role: 'user', content: 'Rewrite your complete answer in the required native script only.' }
+      ], language, true));
+      if (validLanguageResponse(retriedResponse, language)) return retriedResponse;
+    } catch (error) {
+      if (signal?.aborted || selectedModel === fallbackModel) throw error;
+    }
+    if (selectedModel === fallbackModel) {
+      throw new AppError(502, 'INVALID_LANGUAGE_RESPONSE', 'The local model did not return a valid response in the requested script.');
+    }
+    await onFallback?.(fallbackMessage(language));
+    return callModel(fallbackModel, messages);
   }
 
   async function streamChat(messages, onToken, {
     options = { num_predict: 512 },
     keepAlive = '30m',
-    model = chatModel,
+    model,
+    language = 'en',
+    fallbackModel = languageModels?.en || chatModel,
+    onFallback,
     signal,
     format,
     jsonField
   } = {}) {
-    await requireModel(model);
-    const response = await request('/api/chat', {
-      model,
-      messages,
-      stream: true,
-      think: false,
-      keep_alive: keepAlive,
-      options,
-      ...(format ? { format } : {})
-    }, { signal });
-    if (!response.body) {
-      throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama did not provide a response stream.');
+    const selectedModel = model || modelForLanguage(language);
+    async function streamOnce(targetModel, requestMessages, tokenHandler, emitLive = false) {
+      return withExclusiveModel(targetModel, async () => {
+        const response = await request('/api/chat', {
+          model: targetModel,
+          messages: requestMessages,
+          stream: true,
+          think: false,
+          keep_alive: keepAlive,
+          options,
+          ...(format ? { format } : {})
+        }, { signal });
+        if (!response.body) {
+          throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama did not provide a response stream.');
+        }
+
+        const captured = [];
+        const captureToken = (token) => {
+          captured.push(token);
+          if (emitLive) tokenHandler(token);
+        };
+        const filter = jsonField
+          ? createJsonStringFilter(jsonField, captureToken)
+          : createAnswerFilter(captureToken);
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let pending = '';
+        let timings = null;
+        let truncated = false;
+        function consume(event) {
+          const token = event.message?.content || '';
+          if (token) filter.push(token);
+          if (event.done) {
+            truncated = event.done_reason === 'length';
+            timings = {
+              ...(Number.isFinite(event.total_duration) ? { totalDurationNs: event.total_duration } : {}),
+              ...(Number.isFinite(event.load_duration) ? { loadDurationNs: event.load_duration } : {}),
+              ...(Number.isFinite(event.prompt_eval_duration) ? { promptEvalDurationNs: event.prompt_eval_duration } : {}),
+              ...(Number.isFinite(event.eval_duration) ? { evalDurationNs: event.eval_duration } : {}),
+              ...(Number.isFinite(event.prompt_eval_count) ? { promptEvalCount: event.prompt_eval_count } : {}),
+              ...(Number.isFinite(event.eval_count) ? { evalCount: event.eval_count } : {})
+            };
+          }
+        }
+        while (true) {
+          const { done, value } = await reader.read();
+          pending += decoder.decode(value || new Uint8Array(), { stream: !done });
+          const lines = pending.split('\n');
+          pending = lines.pop() || '';
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            consume(JSON.parse(line));
+          }
+          if (done) break;
+        }
+        if (pending.trim()) consume(JSON.parse(pending));
+        filter.finish({ truncated });
+        const content = captured.join('');
+        return { timings, content };
+      });
     }
 
-    const filter = jsonField
-      ? createJsonStringFilter(jsonField, onToken)
-      : createAnswerFilter(onToken);
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let pending = '';
-    let timings = null;
-    function consume(event) {
-      const token = event.message?.content || '';
-      if (token) filter.push(token);
-      if (event.done) {
-        timings = {
-          ...(Number.isFinite(event.total_duration) ? { totalDurationNs: event.total_duration } : {}),
-          ...(Number.isFinite(event.load_duration) ? { loadDurationNs: event.load_duration } : {}),
-          ...(Number.isFinite(event.prompt_eval_duration) ? { promptEvalDurationNs: event.prompt_eval_duration } : {}),
-          ...(Number.isFinite(event.eval_duration) ? { evalDurationNs: event.eval_duration } : {}),
-          ...(Number.isFinite(event.prompt_eval_count) ? { promptEvalCount: event.prompt_eval_count } : {}),
-          ...(Number.isFinite(event.eval_count) ? { evalCount: event.eval_count } : {})
-        };
+    const strictLanguage = ['te', 'hi'].includes(language);
+    const emitImmediately = !strictLanguage;
+    try {
+      let result = await streamOnce(
+        selectedModel,
+        languagePrompt(messages, language),
+        onToken,
+        emitImmediately
+      );
+      if (!strictLanguage) return result.timings;
+      if (validLanguageResponse(result.content, language)) {
+        onToken(result.content);
+        return result.timings;
       }
-    }
-    while (true) {
-      const { done, value } = await reader.read();
-      pending += decoder.decode(value || new Uint8Array(), { stream: !done });
-      const lines = pending.split('\n');
-      pending = lines.pop() || '';
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        consume(JSON.parse(line));
+
+      result = await streamOnce(
+        selectedModel,
+        languagePrompt([
+          ...messages,
+          { role: 'assistant', content: result.content },
+          { role: 'user', content: 'Rewrite your complete answer in the required native script only.' }
+        ], language, true),
+        () => {},
+        false
+      );
+      if (validLanguageResponse(result.content, language)) {
+        onToken(result.content);
+        return result.timings;
       }
-      if (done) break;
+    } catch (error) {
+      if (signal?.aborted || selectedModel === fallbackModel) throw error;
     }
-    if (pending.trim()) {
-      consume(JSON.parse(pending));
+
+    if (selectedModel === fallbackModel) {
+      throw new AppError(502, 'INVALID_LANGUAGE_RESPONSE', 'The local model did not return a valid response in the requested script.');
     }
-    filter.finish();
-    return timings;
+    await onFallback?.(fallbackMessage(language));
+    const fallbackResult = await streamOnce(fallbackModel, messages, onToken, true);
+    return fallbackResult.timings;
   }
 
   return { listModels, unloadModels, requireModel, embed, chat, streamChat, chatModel, embeddingModel };

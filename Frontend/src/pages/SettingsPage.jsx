@@ -130,13 +130,13 @@ export default function SettingsPage() {
       if ([Language.ENGLISH, Language.TELUGU, Language.HINDI].includes(saved.language)) {
         setLanguage(saved.language);
       }
-      if ([Theme.LIGHT, Theme.DARK, Theme.SYSTEM].includes(saved.theme)) setTheme(saved.theme);
+      // Opening Settings keeps the theme the user already has on screen; it changes only when they pick one here.
     } catch (error) {
       setLoadError(error);
     } finally {
       setLoading(false);
     }
-  }, [setLanguage, setTheme]);
+  }, [setLanguage]);
 
   useEffect(() => { void load(); }, [load]);
 

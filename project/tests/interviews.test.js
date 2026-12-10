@@ -497,6 +497,35 @@ test('question generation uses a checked topic fallback when an ungrounded model
   assert.equal(question, 'What trade-offs would you consider when applying voice interfaces in practice?');
 });
 
+test('translated topic fallback is checked against earlier questions before it is returned', async () => {
+  const previous = 'How do you verify that voice commands work without errors?';
+  let generationCalls = 0;
+  const question = await generateQuestion({
+    chat: async (messages) => {
+      if (messages[0].role === 'system' && messages[0].content.startsWith('Translate')) {
+        return messages[1].content.includes('trade-offs')
+          ? 'ముందు అడిగిన ప్రశ్న'
+          : 'కొత్త ప్రశ్న';
+      }
+      generationCalls += 1;
+      return JSON.stringify({ question: previous });
+    },
+    embed: async (texts) => texts.map((text) => (
+      text === previous || text.includes('trade-offs') || text === 'ముందు అడిగిన ప్రశ్న?'
+        ? [1, 0]
+        : [0, 1]
+    ))
+  }, {
+    topic: 'voice interfaces',
+    difficulty: 'easy',
+    language: 'te',
+    askedQuestions: [previous]
+  });
+
+  assert.equal(generationCalls, 2);
+  assert.equal(question, 'కొత్త ప్రశ్న?');
+});
+
 test('question generation uses a distinct question grounded in PDF text when the model repeats twice', async () => {
   const previous = 'How do React components receive data?';
   const question = await generateQuestion({

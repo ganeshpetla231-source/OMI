@@ -22,6 +22,7 @@ const questionResultSchema = new mongoose.Schema({
 const reportSchema = new mongoose.Schema({
   interview: { type: mongoose.Schema.Types.ObjectId, ref: "Interview", required: true, unique: true, index: true },
   user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  language: { type: String, enum: ["en", "te", "hi"], default: "en" },
   title: { type: String, required: true, trim: true },
   scores: {
     total: { type: Number, min: 0, max: 100, default: 0 },

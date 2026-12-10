@@ -51,9 +51,15 @@ function modelTimingLabel(timings) {
   return `${(timings.totalRequestMs / 1000).toFixed(1)}s`;
 }
 
+// The interviewer speaks with a male voice. These are the male system voices on Windows, macOS
+// and Android; when the browser has one for the language it is used before any other voice.
+const MALE_VOICE_NAMES = /\b(david|mark|ravi|hemant|guy|george|james|richard|sean|ryan|daniel|alex|fred|aaron|arthur|rishi|prabhat|madhur|mohan|valluvar|tom|eddy|reed|rocko|grandpa|male)\b/iu;
+
 function localVoiceFor(voices, language) {
   const prefix = languageCode(language).slice(0, 2).toLowerCase();
-  const localVoices = voices.filter((voice) => voice.localService && voice.lang?.toLowerCase().startsWith(prefix));
+  const languageVoices = voices.filter((voice) => voice.localService && voice.lang?.toLowerCase().startsWith(prefix));
+  const maleVoices = languageVoices.filter((voice) => MALE_VOICE_NAMES.test(voice.name || ''));
+  const localVoices = maleVoices.length ? maleVoices : languageVoices;
   if (language === 'English') {
     return localVoices.find((voice) => voice.lang.toLowerCase() === 'en-in')
       || localVoices.find((voice) => voice.lang.toLowerCase() === 'en-us')
@@ -95,7 +101,7 @@ function greetingLines(language, name) {
 }
 
 export function AIInterviewer() {
-  const { t } = useTranslation();
+  const { t, language: applicationLanguage } = useTranslation();
   const location = useLocation();
   const { open, launchOptions, openInterviewer, closeInterviewer } = useAIInterviewerPanel();
   const interviewer = useInterviewer();
@@ -131,7 +137,12 @@ export function AIInterviewer() {
   const browserSpeechResolveRef = useRef(null);
   const greetingStartedRef = useRef(false);
   const explanationTimerRef = useRef(null);
-  const voiceOutput = useSpeechSynthesis({ language: 'en', rate: 1 });
+  const voiceOutput = useSpeechSynthesis({
+    language: { English: 'en', Telugu: 'te', Hindi: 'hi' }[interviewer.language]
+      || { en: 'en', te: 'te', hi: 'hi' }[applicationLanguage]
+      || 'en',
+    rate: 1,
+  });
   const voiceOutputRef = useRef(voiceOutput);
   voiceOutputRef.current = voiceOutput;
 
@@ -187,11 +198,7 @@ export function AIInterviewer() {
   const speakText = useCallback(async (text, language = interviewer.language) => {
     setSpeechError('');
     const browserVoice = localVoiceFor(localVoices, language);
-    const preferIndianEnglish = language === 'English' && browserVoice?.lang?.toLowerCase() === 'en-in';
-    if (browserVoice && (language !== 'English' || preferIndianEnglish)) {
-      return playBrowserVoice(text, browserVoice, language);
-    }
-    if (language === 'English' && voiceOutput.voiceAvailable) {
+    if (voiceOutput.voiceAvailable) {
       const played = await voiceOutput.speak(text);
       if (played) return true;
       if (browserVoice) return playBrowserVoice(text, browserVoice, language);
@@ -202,6 +209,13 @@ export function AIInterviewer() {
     setSpeechError(t('aiInterviewer.localVoiceUnavailable'));
     return false;
   }, [interviewer.language, localVoices, playBrowserVoice, t, voiceOutput]);
+
+  useEffect(() => {
+    const selectedLanguage = { en: 'English', te: 'Telugu', hi: 'Hindi' }[applicationLanguage];
+    if (selectedLanguage && interviewer.language !== selectedLanguage) {
+      interviewer.setLanguage(selectedLanguage);
+    }
+  }, [applicationLanguage, interviewer.language, interviewer.setLanguage]);
 
   const queueSpeech = useCallback((sentence, { language = interviewer.language, gesture: requestedGesture } = {}) => {
     const text = String(sentence || '').trim();
@@ -223,6 +237,14 @@ export function AIInterviewer() {
     setPdfError('');
     return items;
   }, []);
+
+  // Setting explanations send an instruction to the model; it is never shown as a chat bubble.
+  // Older saved sessions have no `hidden` flag, so they are recognised by the instruction's opening.
+  const visibleMessages = useMemo(
+    () => interviewer.messages.filter((message) => !(message.role === 'user'
+      && (message.hidden || message.content?.startsWith(`You are ${INTERVIEWER_NAME}, the OMI interviewer.`)))),
+    [interviewer.messages],
+  );
 
   const sendMessageText = useCallback(async (rawText) => {
     const message = String(rawText || '').trim();
@@ -433,6 +455,7 @@ export function AIInterviewer() {
     };
     void interviewer.sendMessage(prompt, requestContext, {
       settings,
+      hidden: true,
       onSentence: (sentence) => {
         receivedSentence = true;
         if (explanationTimerRef.current) window.clearTimeout(explanationTimerRef.current);
@@ -589,6 +612,7 @@ export function AIInterviewer() {
           src="/omi-ai-avatar.png"
           alt=""
           aria-hidden="true"
+          draggable="false"
           className="h-8 w-8 shrink-0 object-contain"
         />
         {t('aiInterviewer.open')}
@@ -790,11 +814,11 @@ export function AIInterviewer() {
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-3" aria-live="polite">
-            {!interviewer.messages.length && (
+            {!visibleMessages.length && (
               <p className="rounded-lg bg-white/5 p-3 text-sm text-white/65">{t('aiInterviewer.welcome')}</p>
             )}
             <div className="space-y-3">
-              {interviewer.messages.map((message) => (
+              {visibleMessages.map((message) => (
                 <article key={message.id} className={`rounded-xl p-3 text-sm ${message.role === 'user' ? 'ml-8 bg-amber-700 text-white' : 'mr-4 bg-white/10 text-white/95'}`}>
                   <p className="whitespace-pre-wrap">{message.content || (message.streaming ? t('aiInterviewer.thinking') : '')}</p>
                   {message.role === 'assistant' && !message.streaming && message.content && (

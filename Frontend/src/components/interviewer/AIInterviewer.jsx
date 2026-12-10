@@ -585,7 +585,12 @@ export function AIInterviewer() {
         aria-label={t('aiInterviewer.open')}
         onClick={() => openInterviewer()}
       >
-        <Bot aria-hidden="true" className="h-5 w-5" />
+        <img
+          src="/omi-ai-avatar.png"
+          alt=""
+          aria-hidden="true"
+          className="h-8 w-8 shrink-0 object-contain"
+        />
         {t('aiInterviewer.open')}
       </Button>,
       document.body,

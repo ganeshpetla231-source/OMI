@@ -147,6 +147,7 @@ describe('AIInterviewer stage selections', () => {
     const launcher = screen.getByRole('button', { name: 'Ask OMI AI' });
     expect(launcher).toHaveClass('ai-interviewer-launcher');
     expect(launcher.parentElement).toBe(document.body);
+    expect(launcher.querySelector('img')).toHaveAttribute('src', '/omi-ai-avatar.png');
   });
 
   afterEach(() => {

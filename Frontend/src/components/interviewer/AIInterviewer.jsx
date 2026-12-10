@@ -609,11 +609,11 @@ export function AIInterviewer() {
         onClick={() => openInterviewer()}
       >
         <img
-          src="/omi-minion.png"
+          src="/omi-ai-avatar.png"
           alt=""
           aria-hidden="true"
           draggable="false"
-          className="ai-interviewer-launcher__minion -my-3 -ml-1 h-12 w-auto shrink-0"
+          className="h-8 w-8 shrink-0 object-contain"
         />
         {t('aiInterviewer.open')}
       </Button>,

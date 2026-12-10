@@ -147,9 +147,7 @@ describe('AIInterviewer stage selections', () => {
     const launcher = screen.getByRole('button', { name: 'Ask OMI AI' });
     expect(launcher).toHaveClass('ai-interviewer-launcher');
     expect(launcher.parentElement).toBe(document.body);
-    const minion = launcher.querySelector('img.ai-interviewer-launcher__minion');
-    expect(minion).toHaveAttribute('src', '/omi-minion.png');
-    expect(minion).toHaveAttribute('aria-hidden', 'true');
+    expect(launcher.querySelector('img')).toHaveAttribute('src', '/omi-ai-avatar.png');
   });
 
   it('shows the OMI character video inside the panel', () => {

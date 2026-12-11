@@ -541,3 +541,41 @@ test('invalid streamed native-language output is retried once before any text is
   assert.match(requests[1].messages.at(-1).content, /మొదటి వాక్యాన్ని తెలుగు లిపిలో మాత్రమే/u);
   assert.equal(tokens.join(''), 'తెలుగు సమాధానం.');
 });
+
+test('a mostly Telugu first sentence with an English technical term streams without a retry', async () => {
+  let generation = 0;
+  const fetchImpl = async (url) => {
+    if (url.endsWith('/api/ps')) return new Response(JSON.stringify({ models: [] }));
+    if (url.endsWith('/api/tags')) return new Response(JSON.stringify({ models: [{ name: 'gemma3:4b' }] }));
+    generation += 1;
+    return responseForChunks([
+      { message: { content: 'రియాక్ట్ లో useState అనేది స్థితిని నిర్వహించే హుక్.' }, done: true }
+    ]);
+  };
+  const client = createOllamaClient({ baseUrl: 'http://127.0.0.1:11434', fetchImpl, languageModels: testLanguageModels });
+  const tokens = [];
+
+  await client.streamChat([{ role: 'user', content: 'useState?' }], (token) => tokens.push(token), { language: 'te', strictTelugu: true });
+
+  assert.equal(generation, 1);
+  assert.equal(tokens.join(''), 'రియాక్ట్ లో useState అనేది స్థితిని నిర్వహించే హుక్.');
+});
+
+test('strict Telugu still retries an English-heavy first sentence', async () => {
+  let generation = 0;
+  const fetchImpl = async (url) => {
+    if (url.endsWith('/api/ps')) return new Response(JSON.stringify({ models: [] }));
+    if (url.endsWith('/api/tags')) return new Response(JSON.stringify({ models: [{ name: 'gemma3:4b' }] }));
+    generation += 1;
+    return responseForChunks([
+      { message: { content: generation === 1 ? 'React is a library, అవును.' : 'రియాక్ట్ ఒక లైబ్రరీ.' }, done: true }
+    ]);
+  };
+  const client = createOllamaClient({ baseUrl: 'http://127.0.0.1:11434', fetchImpl, languageModels: testLanguageModels });
+  const tokens = [];
+
+  await client.streamChat([{ role: 'user', content: 'React?' }], (token) => tokens.push(token), { language: 'te', strictTelugu: true });
+
+  assert.equal(generation, 2);
+  assert.equal(tokens.join(''), 'రియాక్ట్ ఒక లైబ్రరీ.');
+});

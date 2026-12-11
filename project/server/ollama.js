@@ -240,13 +240,15 @@ export function createOllamaClient({
     return true;
   }
 
+  // The reply must be mostly Telugu script, but a short technical term the model keeps in English
+  // (for example "API" or "useState") is accepted. Rejecting any Latin letter made 4B models fail
+  // the first sentence often, which aborted generation and re-ran the whole prompt from scratch.
   function validTeluguResponse(content) {
     const allLetters = (content.match(/\p{L}/gu) || []).length;
     const teluguLetters = (content.match(/[\u0c00-\u0c7f]/gu) || [])
       .filter((letter) => /\p{L}/u.test(letter)).length;
     return allLetters > 0
       && teluguLetters >= allLetters * 0.6
-      && !/[A-Za-z]/u.test(content)
       && !/\?{3,}/u.test(content);
   }
 

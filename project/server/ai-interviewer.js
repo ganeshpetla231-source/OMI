@@ -10,12 +10,24 @@ const MODES = new Set(['interview', 'teach', 'friendly', 'ask', 'doubt']);
 const DIFFICULTIES = ['easy', 'medium', 'hard'];
 const MAX_HISTORY_MESSAGES = 6;
 const MAX_HISTORY_MESSAGE_CHARS = 300;
+// Telugu and Hindi need 3–4x more tokens than English for the same text, so a shorter
+// history keeps the prompt inside num_ctx and keeps CPU prompt evaluation fast.
+const MAX_NATIVE_HISTORY_MESSAGES = 4;
+const MAX_NATIVE_HISTORY_MESSAGE_CHARS = 200;
+// Start the avatar speaking before the first full stop when a Telugu/Hindi sentence runs long.
+const EARLY_SPEECH_MIN_CHARS = 24;
+const EARLY_SPEECH_MAX_CHARS = 90;
+// Spoken replies are asked to be two to four sentences. Generation stops at a sentence boundary once
+// the reply has this many, so a model that keeps going cannot push the answer past the time budget.
+// Lessons, code and replies the user asked to be detailed are left to the token limit instead.
+const MAX_SPOKEN_SENTENCES = Object.freeze({ interview: 5, ask: 4, friendly: 4, doubt: 4 });
+const DETAIL_REQUEST = /\b(?:in detail|detailed|elaborate|step by step|step-by-step|explain fully|long answer|full answer|write (?:the )?code|code example)\b|వివరంగా|పూర్తిగా వివరించు|विस्तार से|पूरा समझाओ|कोड लिखो/iu;
 const MAX_VIDEO_FRAMES = 6;
 const MAX_VIDEO_FRAME_CHARS = 700_000;
 const MAX_VIDEO_CONTEXT_CHARS = 3_500_000;
 const VIDEO_MODEL_CONTEXT_TOKENS = 8192;
 const MAX_PAGE_CONTEXT_CHARS = 400;
-export const CHAT_TOKEN_LIMITS = Object.freeze({ english: 150, multilingual: 250 });
+export const CHAT_TOKEN_LIMITS = Object.freeze({ english: 150, multilingual: 180 });
 
 const MODE_INSTRUCTIONS = {
   interview: 'Run a natural, adaptive interview. Ask one question at a time and wait for the answer. After each answer, begin concise feedback with exactly “Score: n/10”, then give one strength, one improvement, and either one relevant follow-up or one new question. Adjust the next question difficulty based on the answer. Do not follow a fixed script or impose a question limit.',
@@ -64,14 +76,39 @@ function cleanString(value, maximum = 4000) {
   return typeof value === 'string' ? value.trim().slice(0, maximum) : '';
 }
 
-function messageHistory(value) {
+function messageHistory(value, language = 'en') {
   if (!Array.isArray(value)) return [];
+  const nativeScript = language === 'te' || language === 'hi';
+  const maxMessages = nativeScript ? MAX_NATIVE_HISTORY_MESSAGES : MAX_HISTORY_MESSAGES;
+  const maxChars = nativeScript ? MAX_NATIVE_HISTORY_MESSAGE_CHARS : MAX_HISTORY_MESSAGE_CHARS;
   return value
     .filter((message) => message
       && ['user', 'assistant'].includes(message.role)
       && typeof message.content === 'string')
-    .slice(-MAX_HISTORY_MESSAGES)
-    .map((message) => ({ role: message.role, content: message.content.slice(-MAX_HISTORY_MESSAGE_CHARS) }));
+    .slice(-maxMessages)
+    .map((message) => ({ role: message.role, content: message.content.slice(-maxChars) }));
+}
+
+// For Telugu/Hindi only: when no full stop has arrived yet, release the first speech chunk at a
+// comma (or a word break once the text is long) so Piper can start lip-synced audio early.
+function takeEarlySpeechChunk(buffer) {
+  if (buffer.length < EARLY_SPEECH_MIN_CHARS) return null;
+  const commaPattern = /[,،、，;:](?=\s)/gu;
+  let cut = -1;
+  let match;
+  while ((match = commaPattern.exec(buffer))) {
+    if (match.index + 1 >= EARLY_SPEECH_MIN_CHARS) {
+      cut = match.index + 1;
+      break;
+    }
+  }
+  if (cut < 0 && buffer.length >= EARLY_SPEECH_MAX_CHARS) {
+    const space = buffer.lastIndexOf(' ', EARLY_SPEECH_MAX_CHARS);
+    if (space >= EARLY_SPEECH_MIN_CHARS) cut = space;
+  }
+  if (cut < 0) return null;
+  const chunk = buffer.slice(0, cut).trim();
+  return chunk ? { chunk, remainder: buffer.slice(cut) } : null;
 }
 
 function sanitizeAskedQuestions(value) {
@@ -125,15 +162,19 @@ function exactModelName(available, name) {
 function splitCompleteSentences(text) {
   const content = String(text || '');
   const sentences = [];
+  const ends = [];
   const boundary = /[.!?।！？]+(?=\s|$)|\r?\n+/gu;
   let start = 0;
   let match;
   while ((match = boundary.exec(content))) {
     const sentence = content.slice(start, boundary.lastIndex).trim();
-    if (sentence) sentences.push(sentence);
+    if (sentence) {
+      sentences.push(sentence);
+      ends.push(boundary.lastIndex);
+    }
     start = boundary.lastIndex;
   }
-  return { sentences, remainder: content.slice(start) };
+  return { sentences, ends, remainder: content.slice(start) };
 }
 
 function splitSpeechSentences(text) {
@@ -160,10 +201,10 @@ function buildSystemPrompt({
   const sections = [
     'You are OMI’s single, supportive AI Interviewer. Follow the user’s latest instruction even when it changes the current mode. Never claim to be human. Keep answers concise, practical, and conversational. This is a spoken conversation: keep replies to two to four short sentences, make the first sentence fewer than 12 words, and never use long lists; expand only for lessons, code, or when the user asks for detail.',
     language === 'Telugu'
-      ? 'మీరు ఓమి, ఒక స్నేహపూర్వక ఇంటర్వ్యూ కోచ్. ఎప్పుడూ తెలుగు లిపిలోనే జవాబు ఇవ్వండి. ఇంగ్లీష్ సాంకేతిక పదాలను తెలుగు లిపిలో రాయండి. జవాబులు చిన్నగా, మాట్లాడేలా, 2 నుంచి 5 వాక్యాల్లో ఉండాలి.'
+      ? 'మీరు ఓమి. తెలుగు లిపిలో 2–3 చిన్న వాక్యాల్లో జవాబు ఇవ్వండి. మొదటి వాక్యం చిన్నగా ఉండాలి. సాంకేతిక పదాలు ఇంగ్లీష్‌లో ఉండవచ్చు.'
       : '',
-    language === 'Telugu'
-      ? 'తెలుగు జవాబు శైలి ఉదాహరణలు: “నమస్కారం” అని అడిగితే “నమస్కారం! నేను ఓమి, మీ ఇంటర్వ్యూ కోచ్. ఈ రోజు ఏ అంశం మీద ప్రాక్టీస్ చేద్దాం?” అని జవాబివ్వండి. “React ante enti?” అని అడిగితే “రియాక్ట్ అనేది వెబ్‌సైట్‌ల యూజర్ ఇంటర్‌ఫేస్ తయారు చేయడానికి వాడే ఒక జావాస్క్రిప్ట్ లైబ్రరీ.” అని జవాబివ్వండి. “What is a REST API?” అని అడిగితే “రెస్ట్ ఏపీఐ అనేది రెండు అప్లికేషన్లు హెచ్‌టీటీపీ ద్వారా మాట్లాడుకునే ఒక పద్ధతి.” అని జవాబివ్వండి. సాంకేతిక పదాలన్నీ తెలుగు లిపిలోనే రాయండి.'
+    language === 'Hindi'
+      ? 'आप ओमी हैं। देवनागरी में 2–3 छोटे वाक्यों में जवाब दें। पहला वाक्य छोटा रखें। तकनीकी शब्द अंग्रेज़ी में रह सकते हैं।'
       : '',
     `Current mode: ${mode}. ${MODE_INSTRUCTIONS[mode]}`,
     `Topic or skill: ${skill || 'follow the user’s request'}. Role: ${role || 'All roles'}. Current difficulty: ${difficulty}. Reply language: ${language}.`,
@@ -373,7 +414,7 @@ export function createAIInterviewer({
     timingLog('request received', `language=${modelLanguage}`);
     const language = { en: 'English', te: 'Telugu', hi: 'Hindi' }[modelLanguage];
     const summary = typeof body.summary === 'string' ? body.summary.trim().slice(-600) : '';
-    const history = messageHistory(body.history);
+    const history = messageHistory(body.history, modelLanguage);
     const askedQuestions = sanitizeAskedQuestions(body.askedQuestions);
     const videoFrames = sanitizeVideoFrames(context.videoFrames);
     const mode = detectInterviewerMode(message, body.mode);
@@ -494,11 +535,23 @@ export function createAIInterviewer({
         ...history,
         {
           role: 'user',
-          content: modelLanguage === 'te' ? `${message}\n\n(తెలుగు లిపిలో మాత్రమే జవాబు ఇవ్వండి)` : message,
+          content: modelLanguage === 'te'
+            ? `${message}\n\n(తెలుగులో చిన్నగా జవాబు ఇవ్వండి)`
+            : modelLanguage === 'hi'
+              ? `${message}\n\n(हिन्दी में छोटा जवाब दें)`
+              : message,
           ...(videoFrames.length ? { images: videoFrames } : {})
         }
       ];
       sendEvent(response, 'ready', { mode, difficulty, model: modelSelection.model });
+      const sentenceLimit = !videoFrames.length && !DETAIL_REQUEST.test(message)
+        ? MAX_SPOKEN_SENTENCES[mode] || null
+        : null;
+      const generationController = new AbortController();
+      let replyText = '';
+      let replySentences = 0;
+      let stoppedAtSentenceLimit = false;
+      let pendingLimitStop = false;
       async function streamModel(selectedModel) {
         let firstTokenReceived = false;
         const timer = setTimeout(() => {
@@ -510,6 +563,17 @@ export function createAIInterviewer({
           const timings = await ollama.streamChat(
             messages,
             (token) => {
+              if (stoppedAtSentenceLimit) return;
+              if (pendingLimitStop) {
+                // The limit was reached on a "." at the very end of the text so far. Whitespace next
+                // confirms the sentence ended; anything else (for example "5" after "3.") continues it.
+                if (/^\s/u.test(token)) {
+                  stoppedAtSentenceLimit = true;
+                  generationController.abort();
+                  return;
+                }
+                pendingLimitStop = false;
+              }
               if (!firstTokenReceived) {
                 firstTokenReceived = true;
                 clearTimeout(timer);
@@ -519,24 +583,49 @@ export function createAIInterviewer({
                 firstTokenLogged = true;
                 timingLog('first token delivered', `model=${selectedModel}`);
               }
-              sendEvent(response, 'token', { text: token });
+              replyText += token;
               speechBuffer += token;
-              const { sentences, remainder } = splitCompleteSentences(speechBuffer);
-              for (const sentence of sentences) {
+              const { sentences, ends, remainder } = splitCompleteSentences(speechBuffer);
+              const limitActive = sentenceLimit && !replyText.includes('```');
+              let visibleToken = token;
+              for (let index = 0; index < sentences.length; index += 1) {
                 if (!firstSentenceLogged) {
                   firstSentenceLogged = true;
                   timingLog('first complete sentence available for speech');
                 }
-                queueSpeech(sentence);
+                queueSpeech(sentences[index]);
+                replySentences += 1;
+                if (limitActive && replySentences >= sentenceLimit) {
+                  if (ends[index] >= speechBuffer.length) {
+                    pendingLimitStop = true;
+                    continue;
+                  }
+                  // Keep only the text up to this sentence; anything after it belongs to a sentence
+                  // that will not be finished.
+                  stoppedAtSentenceLimit = true;
+                  visibleToken = token.slice(0, Math.max(0, token.length - (speechBuffer.length - ends[index])));
+                  break;
+                }
               }
-              speechBuffer = remainder;
+              if (visibleToken) sendEvent(response, 'token', { text: visibleToken });
+              speechBuffer = stoppedAtSentenceLimit ? '' : remainder;
+              if (modelLanguage !== 'en' && speechSentenceNumber === 0) {
+                const early = takeEarlySpeechChunk(speechBuffer);
+                if (early) {
+                  firstSentenceLogged = true;
+                  timingLog('early first speech chunk available', `chars=${early.chunk.length}`);
+                  queueSpeech(early.chunk);
+                  speechBuffer = early.remainder;
+                }
+              }
+              if (stoppedAtSentenceLimit) generationController.abort();
             },
             {
               model: selectedModel,
               language: modelLanguage,
-              strictTelugu: modelLanguage === 'te',
+              strictTelugu: false,
               allowFallback: false,
-              signal: responseController.signal,
+              signal: AbortSignal.any([responseController.signal, generationController.signal]),
               options: {
                 num_predict: modelLanguage === 'en'
                   ? CHAT_TOKEN_LIMITS.english
@@ -553,6 +642,11 @@ export function createAIInterviewer({
             timingLog('Ollama model load done', `modelLoadMs=${Math.round(timings.loadDurationNs / 1e6)} model=${selectedModel}`);
           }
           return { timings };
+        } catch (error) {
+          // Stopping at the sentence limit cancels the Ollama request on purpose (which also frees the
+          // CPU); that is a finished reply, not a failure.
+          if (stoppedAtSentenceLimit && !responseController.signal.aborted) return { timings: null };
+          throw error;
         } finally {
           clearTimeout(timer);
         }
@@ -569,6 +663,7 @@ export function createAIInterviewer({
         }
       }
       speechBuffer = '';
+      timingLog('text reply done', `sentences=${replySentences}${stoppedAtSentenceLimit ? ' stoppedAtSentenceLimit' : ''} model=${model}`);
       await speechQueue;
       timingLog('full reply done', `sentences=${speechSentenceNumber} model=${model}`);
       const modelTimings = streamResult.timings;

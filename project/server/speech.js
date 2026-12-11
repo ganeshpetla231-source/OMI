@@ -106,6 +106,17 @@ async function requireAsset(filePath, label, errorCode) {
   }
 }
 
+function validMouthCues(value) {
+  return Array.isArray(value)
+    ? value.filter((cue) => Number.isFinite(cue?.start)
+      && Number.isFinite(cue?.end)
+      && cue.end > cue.start
+      && typeof cue.value === 'string'
+      && /^[A-HX]$/u.test(cue.value))
+      .map(({ start, end, value }) => ({ start, end, value }))
+    : [];
+}
+
 function whisperLanguage(value) {
   if (value === undefined || value === null) return 'auto';
   if (typeof value !== 'string') {
@@ -147,7 +158,11 @@ export function createSpeechService({
   piperVoices = config.piperVoices,
   rhubarbExecutable = config.rhubarbExecutable,
   lipSyncAudioDir = config.lipSyncAudioDir,
-  lipSyncRetentionMs = 60 * 60 * 1000
+  lipSyncRetentionMs = 60 * 60 * 1000,
+  // "piper" (default) takes mouth cues from Piper's own phoneme timings, which works the same
+  // for English, Telugu and Hindi and costs no extra process. "rhubarb" restores the old
+  // Rhubarb pass for English-only setups that prefer it.
+  lipSyncEngine = (process.env.LIP_SYNC_ENGINE || 'piper').trim().toLowerCase()
 } = {}) {
   const voices = {
     ...piperVoices,
@@ -194,7 +209,7 @@ export function createSpeechService({
       worker.readySettled = true;
       clearTimeout(worker.readyTimer);
       worker.resolveReady(worker);
-      console.info(`[speech] Piper worker ready for ${worker.language}.`);
+      console.info(`[speech] Piper worker ready for ${worker.language} (lip sync from ${message.lipSync || 'audio levels'}).`);
       pumpPiperWorker(worker);
       return;
     }
@@ -211,7 +226,11 @@ export function createSpeechService({
       } else if (typeof message.audio !== 'string') {
         job.reject(new AppError(502, 'INVALID_SYNTHESIS_OUTPUT', 'Piper worker returned an invalid audio response.'));
       } else {
-        job.resolve(Buffer.from(message.audio, 'base64'));
+        job.resolve({
+          wav: Buffer.from(message.audio, 'base64'),
+          mouthCues: validMouthCues(message.mouthCues),
+          lipSync: typeof message.lipSync === 'string' ? message.lipSync : null
+        });
       }
     }
     pumpPiperWorker(worker);
@@ -261,7 +280,7 @@ export function createSpeechService({
       ], {
         cwd: config.projectRoot,
         windowsHide: true,
-        env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+        env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
         stdio: ['pipe', 'pipe', 'pipe']
       });
     } catch (error) {
@@ -575,6 +594,23 @@ export function createSpeechService({
 
       const id = randomUUID();
       await fs.mkdir(lipSyncAudioDir, { recursive: true });
+      if (lipSyncEngine !== 'rhubarb') {
+        const filename = `${id}.wav`;
+        const piperStarted = performance.now();
+        if (timingRequestId) {
+          console.info(`[ask-omi-timing] request=${timingRequestId} Piper synthesis started sentence=${sentenceNumber}`);
+        }
+        const { wav, mouthCues, lipSync } = await synthesizeWithPiperWorker(languageCode, text.trim(), signal);
+        if (wav.length < 44 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') {
+          throw new AppError(502, 'INVALID_SYNTHESIS_OUTPUT', 'Piper did not produce a valid WAV audio file.');
+        }
+        await fs.writeFile(path.join(lipSyncAudioDir, filename), wav);
+        if (timingRequestId) {
+          console.info(`[ask-omi-timing] request=${timingRequestId} Piper done sentence=${sentenceNumber} duration=${Math.round(performance.now() - piperStarted)}ms lipSync=${lipSync || 'audio-levels'} cues=${mouthCues.length}`);
+        }
+        lipSyncFiles.set(filename, { ownerId, createdAt: Date.now() });
+        return { audioUrl: `/api/interviewer/audio/${filename}`, mouthCues };
+      }
       const workingDirectory = await fs.mkdtemp(path.join(lipSyncAudioDir, '.working-'));
       const wavPath = path.join(workingDirectory, 'speech.wav');
       const dialogPath = path.join(workingDirectory, 'dialog.txt');
@@ -589,7 +625,7 @@ export function createSpeechService({
         if (timingRequestId) {
           console.info(`[ask-omi-timing] request=${timingRequestId} Piper synthesis started sentence=${sentenceNumber}`);
         }
-        const wav = await synthesizeWithPiperWorker(languageCode, text.trim(), signal);
+        const { wav } = await synthesizeWithPiperWorker(languageCode, text.trim(), signal);
         await fs.writeFile(wavPath, wav);
         if (timingRequestId) {
           console.info(`[ask-omi-timing] request=${timingRequestId} Piper done sentence=${sentenceNumber} duration=${Math.round(performance.now() - piperStarted)}ms`);
@@ -633,13 +669,7 @@ export function createSpeechService({
               console.info(`[ask-omi-timing] request=${timingRequestId} Rhubarb done sentence=${sentenceNumber} duration=${Math.round(performance.now() - rhubarbStarted)}ms`);
             }
             const result = JSON.parse(await fs.readFile(cuesPath, 'utf8'));
-            const mouthCues = Array.isArray(result.mouthCues)
-              ? result.mouthCues.filter((cue) => Number.isFinite(cue.start)
-                && Number.isFinite(cue.end)
-                && typeof cue.value === 'string'
-                && /^[A-HX]$/u.test(cue.value))
-                .map(({ start, end, value }) => ({ start, end, value }))
-              : [];
+            const mouthCues = validMouthCues(result.mouthCues);
             if (!mouthCues.length) {
               console.warn('[lip-sync] Rhubarb returned no valid mouth cues; the client will use audio levels.');
             }

@@ -400,7 +400,7 @@ test('bounds prompt history and skips question-bank retrieval when answering a p
   assert.equal(embeddingCalls, 0);
   assert.equal(sentOptions.options.num_predict, CHAT_TOKEN_LIMITS.english);
   assert.equal(CHAT_TOKEN_LIMITS.english, 150);
-  assert.equal(CHAT_TOKEN_LIMITS.multilingual, 250);
+  assert.equal(CHAT_TOKEN_LIMITS.multilingual, 180);
   assert.match(promptMessages[0].content, /first sentence fewer than 12 words/u);
   assert.equal(sentOptions.options.num_ctx, 2048);
   assert.match(response.body, /event: done/u);
@@ -599,4 +599,149 @@ test('a stopped Ollama service produces a clear streamed error', async () => {
 
   assert.match(response.body, /event: error/u);
   assert.match(response.body, /Ollama is not running/u);
+});
+
+function fakeStreamingModel(tokens, seen = {}) {
+  return async (messages, onToken, options) => {
+    seen.messages = messages;
+    seen.options = options;
+    for (const token of tokens) {
+      if (options.signal?.aborted) {
+        seen.aborted = true;
+        const error = new Error('The operation was aborted.');
+        error.name = 'AbortError';
+        throw error;
+      }
+      onToken(token);
+      seen.generated = (seen.generated || 0) + 1;
+    }
+    return {};
+  };
+}
+
+function streamedText(body) {
+  return [...body.matchAll(/event: token\ndata: (.+)\n/gu)].map(([, data]) => JSON.parse(data).text).join('');
+}
+
+test('a spoken reply stops generating at the sentence limit and still completes', async () => {
+  const seen = {};
+  const tokens = ['One.', ' Two.', ' Three.', ' Four.', ' Five', ' never', ' finished.', ' Six.'];
+  const interviewer = createAIInterviewer({
+    ollama: { listModels: async () => ['qwen3:4b'], streamChat: fakeStreamingModel(tokens, seen) },
+  });
+  const response = new MockResponse();
+
+  await interviewer.stream({ message: 'Why is the sky blue?', mode: 'doubt', speechEnabled: false }, response);
+
+  assert.equal(streamedText(response.body), 'One. Two. Three. Four.');
+  assert.equal(seen.aborted, true);
+  assert.ok(seen.generated < tokens.length);
+  assert.match(response.body, /event: done/u);
+  assert.doesNotMatch(response.body, /event: error/u);
+});
+
+test('the sentence limit does not cut a decimal number at the end of a token', async () => {
+  const seen = {};
+  const interviewer = createAIInterviewer({
+    ollama: {
+      listModels: async () => ['qwen3:4b'],
+      streamChat: fakeStreamingModel(['A.', ' B.', ' C.', ' Use version 3.', '5 today.', ' Extra.'], seen),
+    },
+  });
+  const response = new MockResponse();
+
+  await interviewer.stream({ message: 'Which version?', mode: 'doubt', speechEnabled: false }, response);
+
+  assert.equal(streamedText(response.body), 'A. B. C. Use version 3.5 today.');
+});
+
+test('Telugu replies stop at the sentence limit without an error', async () => {
+  const interviewer = createAIInterviewer({
+    ollama: {
+      listModels: async () => ['gemma3:4b'],
+      streamChat: fakeStreamingModel(['ఒకటి.', ' రెండు.', ' మూడు.', ' నాలుగు.', ' ఐదు.']),
+    },
+  });
+  const response = new MockResponse();
+
+  await interviewer.stream({ message: 'రియాక్ట్ అంటే ఏమిటి?', language: 'Telugu', mode: 'doubt', speechEnabled: false }, response);
+
+  assert.equal(streamedText(response.body), 'ఒకటి. రెండు. మూడు. నాలుగు.');
+  assert.match(response.body, /event: done/u);
+});
+
+test('lessons, code and detailed answers are not cut at the spoken sentence limit', async () => {
+  const tokens = ['One.', ' Two.', ' Three.', ' Four.', ' Five.', ' Six.'];
+  for (const [mode, message] of [
+    ['teach', 'Teach me closures'],
+    ['doubt', 'Explain closures in detail'],
+    ['doubt', 'वाक्य विस्तार से समझाओ']
+  ]) {
+    const interviewer = createAIInterviewer({
+      ollama: { listModels: async () => ['qwen3:4b'], streamChat: fakeStreamingModel(tokens) },
+    });
+    const response = new MockResponse();
+    await interviewer.stream({ message, mode, speechEnabled: false }, response);
+    assert.equal(streamedText(response.body), tokens.join(''), `${mode}: ${message}`);
+  }
+});
+
+test('Telugu prompts carry one compact script rule and a smaller history budget', async () => {
+  const seen = {};
+  const interviewer = createAIInterviewer({
+    ollama: { listModels: async () => ['gemma3:4b'], streamChat: fakeStreamingModel(['సరే.'], seen) },
+  });
+  const response = new MockResponse();
+
+  await interviewer.stream({
+    message: 'రియాక్ట్ అంటే ఏమిటి?',
+    language: 'Telugu',
+    mode: 'doubt',
+    speechEnabled: false,
+    history: Array.from({ length: 10 }, (_, index) => ({
+      role: index % 2 ? 'assistant' : 'user',
+      content: `${'అ'.repeat(500)}-${index}`,
+    })),
+  }, response);
+
+  const history = seen.messages.slice(1, -1);
+  assert.equal(history.length, 4);
+  assert.ok(history.every(({ content }) => content.length <= 200));
+  assert.match(history.at(-1).content, /-9$/u);
+  assert.match(seen.messages[0].content, /Reply language: Telugu/u);
+  assert.doesNotMatch(seen.messages[0].content, /తెలుగు జవాబు శైలి ఉదాహరణలు/u);
+});
+
+test('Telugu replies start lip-synced speech at the first comma instead of waiting for the full stop', async () => {
+  const started = [];
+  let streamOptions;
+  const interviewer = createAIInterviewer({
+    ollama: {
+      listModels: async () => ['gemma3:4b'],
+      streamChat: async (_messages, onToken, options) => {
+        streamOptions = options;
+        onToken('రియాక్ట్ అనేది ఒక జావాస్క్రిప్ట్ లైబ్రరీ, ');
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.deepEqual(started, ['రియాక్ట్ అనేది ఒక జావాస్క్రిప్ట్ లైబ్రరీ,']);
+        onToken('దీనితో యూజర్ ఇంటర్‌ఫేస్ తయారు చేస్తాం.');
+      }
+    },
+    speech: {
+      synthesizeWithLipSync: async (text) => {
+        started.push(text);
+        return { audioUrl: `/api/interviewer/audio/${started.length}.wav`, mouthCues: [] };
+      }
+    },
+    languageModels: { en: 'gemma3:4b', te: 'gemma3:4b', hi: 'gemma3:4b' }
+  });
+  const response = new MockResponse();
+
+  await interviewer.stream({ message: 'React ante enti?', mode: 'doubt', language: 'Telugu' }, response, 'owner');
+
+  assert.equal(streamOptions.strictTelugu, false);
+  assert.equal(streamOptions.options.num_ctx, 2048);
+  assert.deepEqual(started, [
+    'రియాక్ట్ అనేది ఒక జావాస్క్రిప్ట్ లైబ్రరీ,',
+    'దీనితో యూజర్ ఇంటర్‌ఫేస్ తయారు చేస్తాం.'
+  ]);
 });

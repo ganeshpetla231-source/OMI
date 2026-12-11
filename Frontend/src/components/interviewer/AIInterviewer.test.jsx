@@ -163,15 +163,30 @@ describe('AIInterviewer stage selections', () => {
     vi.restoreAllMocks();
   });
 
-  it('passes the selected language and programming vocabulary into voice recognition', () => {
+  it('passes the selected language and programming vocabulary into English voice recognition', () => {
     mocks.interviewer.skill = 'JavaScript';
-    mocks.interviewer.language = 'Telugu';
+    mocks.interviewer.language = 'English';
 
     renderInterviewer();
 
-    expect(mocks.useSpeechRecognition).toHaveBeenCalledWith(expect.objectContaining({
-      language: 'te-IN',
-      prompt: expect.stringContaining('array methods'),
+    expect(mocks.useSpeechRecognition).toHaveBeenLastCalledWith(expect.objectContaining({
+      language: 'en-IN',
+      prompt: 'JavaScript, JavaScript, array methods, for loop, programming code',
+    }));
+  });
+
+  it.each([
+    ['Telugu', 'te-IN'],
+    ['Hindi', 'hi-IN'],
+  ])('sends %s voice input to Whisper without the English vocabulary prompt', (language, code) => {
+    mocks.interviewer.skill = 'JavaScript';
+    mocks.interviewer.language = language;
+
+    renderInterviewer();
+
+    expect(mocks.useSpeechRecognition).toHaveBeenLastCalledWith(expect.objectContaining({
+      language: code,
+      prompt: '',
     }));
   });
 

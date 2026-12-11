@@ -208,14 +208,17 @@ export function AIInterviewer() {
     else setCaption(t('aiInterviewer.wakePhraseOnly'));
   }, [sendMessageText, t]);
 
-  const speechPrompt = useMemo(() => [
+  // Telugu and Hindi get no Whisper vocabulary prompt: an English keyword list makes the
+  // model copy or loop on the prompt instead of decoding the audio. English keeps the
+  // existing prompt behavior unchanged.
+  const speechPrompt = useMemo(() => (['Telugu', 'Hindi'].includes(interviewer.language) ? '' : [
     interviewer.skill,
     interviewer.role === 'All roles' ? '' : interviewer.role,
     'JavaScript',
     'array methods',
     'for loop',
     'programming code',
-  ].filter(Boolean).join(', '), [interviewer.role, interviewer.skill]);
+  ].filter(Boolean).join(', ')), [interviewer.language, interviewer.role, interviewer.skill]);
   const voice = useSpeechRecognition({
     language: languageCode(interviewer.language),
     prompt: speechPrompt,

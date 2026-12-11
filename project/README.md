@@ -37,7 +37,7 @@ Use **Hear question** to play a question with the configured local Piper voice. 
 
 ## Ask OMI AI lip sync
 
-The Ask OMI AI panel synthesizes each completed reply sentence with the local Piper runtime and sends the WAV through Rhubarb Lip Sync. Audio and mouth cues are streamed to the browser in order; if Rhubarb is unavailable, the avatar uses audio levels, and if speech generation fails, the text reply still appears.
+The Ask OMI AI panel synthesizes each completed reply sentence with the local Piper runtime. Mouth cues come from Piper's own phoneme timings, so lip sync works the same way for English, Telugu and Hindi and needs no second process; this requires `piper-tts[alignment]` (the `onnx` package), which `setup.bat` installs. Without it, cues are taken from the audio level. Audio and mouth cues are streamed to the browser in order; if speech generation fails, the text reply still appears. To use the older Rhubarb pass instead, set `LIP_SYNC_ENGINE=rhubarb` in `.env`; Rhubarb is then required at `RHUBARB_PATH`.
 
 The backend `.env` uses these Windows-relative defaults:
 
@@ -48,7 +48,7 @@ PIPER_VOICE_CONFIG=runtime/voices/en_US-ryan-medium.onnx.json
 RHUBARB_PATH=runtime/rhubarb/rhubarb.exe
 ```
 
-`setup.bat` installs Piper and its configured voices. Install Rhubarb from the Windows release zip (for example, `Rhubarb-Lip-Sync-1.14.0-Windows.zip`) into the configured path. From `project/`, PowerShell can extract it and copy the executable even if the zip contains a nested directory:
+`setup.bat` installs Piper and its configured voices. Only for `LIP_SYNC_ENGINE=rhubarb`, install Rhubarb from the Windows release zip (for example, `Rhubarb-Lip-Sync-1.14.0-Windows.zip`) into the configured path. From `project/`, PowerShell can extract it and copy the executable even if the zip contains a nested directory:
 
 ```powershell
 New-Item -ItemType Directory -Force .\runtime\rhubarb | Out-Null

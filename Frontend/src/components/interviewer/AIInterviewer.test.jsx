@@ -191,6 +191,21 @@ describe('AIInterviewer stage selections', () => {
   });
 
   it.each([
+    ['English', 'Hello OMI 9999, what is a for loop?', 'what is a for loop?'],
+    ['Telugu', 'హలో ఓమి 9999, జావాస్క్రిప్ట్‌లో ఫర్ లూప్ అంటే ఏమిటి?', 'జావాస్క్రిప్ట్‌లో ఫర్ లూప్ అంటే ఏమిటి?'],
+    ['Hindi', 'हेलो ओमी 9999, React में useState क्या है?', 'React में useState क्या है?'],
+  ])('removes the spoken wake phrase from a %s voice question', async (language, transcript, question) => {
+    mocks.interviewer.language = language;
+    mocks.sendMessage.mockResolvedValue(undefined);
+    renderInterviewer();
+
+    const { onAutoStop } = mocks.useSpeechRecognition.mock.calls.at(-1)[0];
+    onAutoStop({ transcript });
+
+    await waitFor(() => expect(mocks.sendMessage).toHaveBeenCalledWith(question, expect.anything(), expect.anything()));
+  });
+
+  it.each([
     ['English', 'en'],
     ['Telugu', 'te'],
     ['Hindi', 'hi'],

@@ -55,10 +55,16 @@ function modelTimingLabel(timings) {
   return `${(timings.totalRequestMs / 1000).toFixed(1)}s`;
 }
 
+// In Telugu and Hindi mode Whisper writes the spoken "Hello OMI 9999" in that script, so the
+// English pattern alone left the wake phrase inside the question sent to the model.
+const NATIVE_WAKE_PHRASE = /^(?:హలో|హల్లో|హాలో|हेलो|हैलो|हलो|हेल्लो)[\s,.!।-]*(?:ఓమి|ఓమీ|ఒమి|ओमी|ओमि|ओम)(?:[\s,.!।-]*[0-9०-९]+)?(?=[\s,.:;!?।-]|$)[\s,.:;!?।-]*/u;
+
 function removeWakePhrase(transcript, name) {
   const escapedName = name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   return String(transcript || '')
     .replace(new RegExp(`^hello\\s+${escapedName}\\b[\\s,.:;!?-]*`, 'iu'), '')
+    .trim()
+    .replace(NATIVE_WAKE_PHRASE, '')
     .trim();
 }
 

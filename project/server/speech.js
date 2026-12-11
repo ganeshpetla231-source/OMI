@@ -131,6 +131,19 @@ function whisperLanguage(value) {
   throw new AppError(400, 'INVALID_SPEECH_LANGUAGE', 'Choose a supported language code or auto-detect.');
 }
 
+// When Whisper cannot decode Telugu or Hindi audio it may repeat one syllable or write the other
+// script. Such text must not reach the chat model.
+const INDIC_SCRIPTS = { te: /[ఀ-౿]/gu, hi: /[ऀ-ॿ]/gu };
+
+function garbledIndicTranscript(text, languageCode) {
+  if (languageCode !== 'te' && languageCode !== 'hi') return false;
+  if (/(.{1,8}?)\1{7,}/u.test(text.replace(/\s+/gu, ''))) return true;
+  const other = languageCode === 'te' ? 'hi' : 'te';
+  const ownLetters = (text.match(INDIC_SCRIPTS[languageCode]) || []).length;
+  const otherLetters = (text.match(INDIC_SCRIPTS[other]) || []).length;
+  return otherLetters > ownLetters;
+}
+
 function whisperPrompt(value) {
   if (value === undefined || value === null) return '';
   if (typeof value !== 'string') {
@@ -151,6 +164,7 @@ async function statIfPresent(filePath) {
 export function createSpeechService({
   whisperExecutable = config.whisperExecutable,
   whisperModel = config.whisperModel,
+  whisperTeluguHindiModel = config.whisperTeluguHindiModel,
   piperExecutable = config.piperExecutable,
   piperPython = config.piperPython,
   piperVoiceModel = config.piperVoiceModel,
@@ -512,18 +526,27 @@ export function createSpeechService({
     },
 
     async transcribe(audioPath, { language = 'auto', prompt = '' } = {}) {
+      const languageCode = whisperLanguage(language);
+      // ggml-base mishears Telugu and Hindi; when a larger model is configured it is used for those
+      // two languages only, so English keeps the same model and speed.
+      const useTeluguHindiModel = Boolean(whisperTeluguHindiModel) && (languageCode === 'te' || languageCode === 'hi');
+      const model = useTeluguHindiModel ? whisperTeluguHindiModel : whisperModel;
+      // The large model's encoder is CPU-bound, so it gets one thread per physical core (about half
+      // the logical CPUs), between 4 and 8. English and the base model keep 4 threads.
+      const logicalCpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
+      const threads = useTeluguHindiModel ? Math.min(8, Math.max(4, Math.floor(logicalCpus / 2))) : 4;
       await Promise.all([
         requireAsset(whisperExecutable, 'Whisper executable', 'WHISPER_NOT_INSTALLED'),
-        requireAsset(whisperModel, 'Whisper speech model', 'WHISPER_MODEL_MISSING'),
+        requireAsset(model, 'Whisper speech model', 'WHISPER_MODEL_MISSING'),
         requireAsset(audioPath, 'recorded audio', 'AUDIO_FILE_MISSING')
       ]);
       const args = [
-        '--model', whisperModel,
+        '--model', model,
         '--file', audioPath,
-        '--language', whisperLanguage(language),
+        '--language', languageCode,
         '--no-timestamps',
         '--no-prints',
-        '--threads', '4',
+        '--threads', String(threads),
         '--no-gpu'
       ];
       const initialPrompt = whisperPrompt(prompt);
@@ -536,6 +559,9 @@ export function createSpeechService({
       const transcript = stdout.trim().replace(/\r\n/gu, '\n').replace(/\n{3,}/gu, '\n\n');
       if (!transcript) {
         throw new AppError(422, 'NO_SPEECH_DETECTED', 'No speech was recognized. Try recording again or type your answer.');
+      }
+      if (garbledIndicTranscript(transcript, languageCode)) {
+        throw new AppError(422, 'SPEECH_NOT_RECOGNIZED', 'Your voice was not recognized clearly. Please speak again, a little closer to the microphone.');
       }
       return transcript;
     },

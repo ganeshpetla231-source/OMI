@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { CHAT_TOKEN_LIMITS, createAIInterviewer, adjustInterviewerDifficulty, detectInterviewerMode } from '../server/ai-interviewer.js';
+import { CHAT_TOKEN_LIMITS, createAIInterviewer as createInterviewer, adjustInterviewerDifficulty, detectInterviewerMode } from '../server/ai-interviewer.js';
+
+function createAIInterviewer(options = {}) {
+  const languageModels = options.languageModels || {
+    en: options.interviewerModel || 'qwen3:4b',
+    te: 'gemma3:4b',
+    hi: 'gemma3:4b'
+  };
+  return createInterviewer({ ...options, languageModels });
+}
 
 class MockResponse extends EventEmitter {
   constructor() {
@@ -58,22 +67,45 @@ test('describing the selected mode does not switch the mode being described', ()
   }
 });
 
-test('model listing prefers the installed custom model and exposes an available fallback', async () => {
+test('model listing recommends the configured fixed model without exposing a fallback', async () => {
   const interviewer = createAIInterviewer({
     ollama: { listModels: async () => ['qwen3:4b', 'omi-qwen3-interview-finetuned:latest', 'qwen2.5:3b'] },
-    interviewerModel: 'qwen3:4b',
-    fallbackModel: 'qwen2.5:3b',
+    languageModels: { en: 'omi-qwen3-interview-finetuned:latest', te: 'gemma3:4b', hi: 'gemma3:4b' },
   });
 
   assert.deepEqual(await interviewer.listModels(), {
     models: ['qwen3:4b', 'omi-qwen3-interview-finetuned:latest', 'qwen2.5:3b'],
     recommendedModel: 'omi-qwen3-interview-finetuned:latest',
-    fallbackModel: 'qwen2.5:3b',
+    fallbackModel: null,
     visionModel: null,
   });
 });
 
-test('Telugu interviewer requests use Gemma and retain the trained model as fallback', async () => {
+test('startup warms each distinct configured native-language model', async () => {
+  const warmed = [];
+  const interviewer = createAIInterviewer({
+    ollama: {
+      listModels: async () => ['qwen3:4b', 'gemma3:4b'],
+      chat: async (_messages, { model }) => {
+        warmed.push(model);
+        return 'Ready';
+      }
+    },
+    interviewerModel: 'qwen3:4b',
+    languageModels: { en: 'qwen3:4b', te: 'gemma3:4b', hi: 'gemma3:4b' }
+  });
+
+  const result = await interviewer.warmup();
+
+  assert.deepEqual(warmed, ['qwen3:4b', 'gemma3:4b']);
+  assert.deepEqual(result, {
+    model: 'qwen3:4b',
+    models: ['qwen3:4b', 'gemma3:4b'],
+    questionBankIndexed: false
+  });
+});
+
+test('Ask Omi uses only the fixed Telugu model regardless of the requested model', async () => {
   let streamOptions;
   const interviewer = createAIInterviewer({
     ollama: {
@@ -103,20 +135,20 @@ test('Telugu interviewer requests use Gemma and retain the trained model as fall
 
   assert.equal(streamOptions.model, 'gemma3:4b');
   assert.equal(streamOptions.language, 'te');
-  assert.equal(streamOptions.fallbackModel, 'omi-qwen3-interview-finetuned:latest');
+  assert.equal(streamOptions.allowFallback, false);
+  assert.equal(streamOptions.keepAlive, '24h');
   assert.match(response.body, /తెలుగు సమాధానం/u);
   assert.match(response.body, /event: done/u);
 });
 
-test('missing Gemma falls back to the configured English interviewer model', async () => {
-  let streamOptions;
+test('a missing fixed Telugu model returns a clear error without switching models', async () => {
+  let streamCalls = 0;
   const interviewer = createAIInterviewer({
     ollama: {
       listModels: async () => ['omi-qwen3-interview-finetuned:latest'],
       chat: async () => 'Ready',
-      streamChat: async (_messages, onToken, options) => {
-        streamOptions = options;
-        onToken('English fallback reply.');
+      streamChat: async () => {
+        streamCalls += 1;
         return {};
       }
     },
@@ -135,24 +167,23 @@ test('missing Gemma falls back to the configured English interviewer model', asy
     model: 'omi-qwen3-interview-finetuned:latest'
   }, response);
 
-  assert.equal(streamOptions.model, 'omi-qwen3-interview-finetuned:latest');
-  assert.equal(streamOptions.language, 'en');
-  assert.match(response.body, /gemma3:4b is unavailable; continuing with the English model/iu);
-  assert.match(response.body, /English fallback reply/u);
+  assert.equal(streamCalls, 0);
+  assert.match(response.body, /"code":"MODEL_MISSING"/u);
+  assert.match(response.body, /ollama pull gemma3:4b/u);
+  assert.doesNotMatch(response.body, /event: fallback/u);
 });
 
-test('video questions use an installed vision model and send one key frame to Ollama', async () => {
+test('video questions keep the fixed vision-capable model and send one key frame to Ollama', async () => {
   let promptMessages;
   let selectedModel;
   let sentOptions;
-  let releasedModels;
   let warmupCalls = 0;
   const interviewer = createAIInterviewer({
     ollama: {
       chatModel: 'qwen3:4b',
       embeddingModel: 'nomic-embed-text',
-      listModels: async () => ['qwen3:4b', 'nomic-embed-text:latest', 'qwen2.5vl:3b'],
-      unloadModels: async (models) => { releasedModels = models; },
+      listModels: async () => ['qwen3:4b', 'nomic-embed-text:latest', 'qwen2.5vl:3b', 'gemma3:4b'],
+      unloadModels: async () => assert.fail('Ask Omi must not unload or switch models'),
       chat: async () => { warmupCalls += 1; return 'Ready'; },
       streamChat: async (messages, onToken, options) => {
         promptMessages = messages;
@@ -161,7 +192,7 @@ test('video questions use an installed vision model and send one key frame to Ol
         onToken('A character is visible.');
       },
     },
-    interviewerModel: 'qwen3:4b',
+    languageModels: { en: 'gemma3:4b', te: 'gemma3:4b', hi: 'gemma3:4b' },
   });
   const response = new MockResponse();
 
@@ -171,24 +202,24 @@ test('video questions use an installed vision model and send one key frame to Ol
     context: { videoFrames: ['AQID'] },
   }, response);
 
-  assert.equal(selectedModel, 'qwen2.5vl:3b');
+  assert.equal(selectedModel, 'gemma3:4b');
   assert.deepEqual(promptMessages.at(-1), {
     role: 'user',
     content: 'Interview me about this clip.',
     images: ['AQID'],
   });
-  assert.equal(sentOptions.options.num_ctx, 8192);
-  assert.deepEqual(releasedModels, ['qwen3:4b', 'nomic-embed-text:latest']);
-  assert.equal(warmupCalls, 0);
+  assert.equal(sentOptions.options.num_ctx, 2048);
+  assert.equal(warmupCalls, 1);
   assert.match(promptMessages[0].content, /one representative frame sampled from a local video/u);
   assert.match(promptMessages[0].content, /not the full clip or its audio/u);
   assert.match(response.body, /event: done/u);
 });
 
-test('video requests allow extra time for vision-model image processing', async () => {
+test('slow video requests show a thinking status without aborting or switching models', async () => {
   const interviewer = createAIInterviewer({
     ollama: {
       listModels: async () => ['qwen2.5vl:3b'],
+      chat: async () => 'Ready',
       streamChat: async (_messages, onToken, { signal }) => {
         await new Promise((resolve, reject) => {
           const timer = setTimeout(() => {
@@ -202,8 +233,8 @@ test('video requests allow extra time for vision-model image processing', async 
         });
       },
     },
-    fallbackFirstTokenTimeoutMs: 10,
-    videoFirstTokenTimeoutMs: 60,
+    languageModels: { en: 'qwen2.5vl:3b', te: 'qwen2.5vl:3b', hi: 'qwen2.5vl:3b' },
+    firstTokenTimeoutMs: 10,
   });
   const response = new MockResponse();
 
@@ -214,12 +245,15 @@ test('video requests allow extra time for vision-model image processing', async 
   }, response);
 
   assert.match(response.body, /I can see the video frames/u);
+  assert.match(response.body, /Still thinking/u);
+  assert.doesNotMatch(response.body, /event: fallback/u);
   assert.match(response.body, /event: done/u);
 });
 
 test('video questions report when no local vision model is installed', async () => {
   const interviewer = createAIInterviewer({
     ollama: { listModels: async () => ['qwen3:4b'] },
+    languageModels: { en: 'qwen3:4b', te: 'qwen3:4b', hi: 'qwen3:4b' },
   });
   const response = new MockResponse();
 
@@ -273,7 +307,7 @@ test('streamed doubt responses include relevant selected PDF context and prior q
   assert.match(prompt, /study-notes\.pdf, page 4/u);
   assert.match(prompt, /Idempotent operations can be repeated safely/u);
   assert.equal(sentOptions.model, 'qwen3:4b');
-  assert.equal(sentOptions.keepAlive, '30m');
+  assert.equal(sentOptions.keepAlive, '24h');
   assert.match(response.body, /event: token/u);
   assert.match(response.body, /A clear local answer/u);
   assert.match(response.body, /event: done/u);
@@ -357,51 +391,91 @@ test('bounds prompt history and skips question-bank retrieval when answering a p
   }, response);
 
   const historyMessages = promptMessages.slice(1, -1);
-  assert.equal(historyMessages.length, 4);
+  assert.equal(historyMessages.length, 6);
   assert.ok(historyMessages.every(({ content }) => content.length <= 300));
-  assert.match(historyMessages[0].content, /history-16$/u);
+  assert.match(historyMessages[0].content, /history-14$/u);
   assert.match(historyMessages.at(-1).content, /history-19\?$/u);
   assert.match(promptMessages[0].content, /Asked question 99/u);
   assert.doesNotMatch(promptMessages[0].content, /Asked question 93/u);
   assert.equal(embeddingCalls, 0);
-  assert.equal(sentOptions.options.num_predict, CHAT_TOKEN_LIMITS.short);
-  assert.equal(CHAT_TOKEN_LIMITS.short, 96);
-  assert.match(promptMessages[0].content, /under about 40 words/u);
-  assert.equal(sentOptions.options.num_ctx, 4096);
+  assert.equal(sentOptions.options.num_predict, CHAT_TOKEN_LIMITS.english);
+  assert.equal(CHAT_TOKEN_LIMITS.english, 150);
+  assert.equal(CHAT_TOKEN_LIMITS.multilingual, 250);
+  assert.match(promptMessages[0].content, /first sentence fewer than 12 words/u);
+  assert.equal(sentOptions.options.num_ctx, 2048);
   assert.match(response.body, /event: done/u);
 });
 
-test('a slow first token switches to the installed smaller model', async () => {
+test('uses the configured English token budget for doubt replies', async () => {
+  let sentOptions;
+  const interviewer = createAIInterviewer({
+    ollama: {
+      listModels: async () => ['qwen3:4b'],
+      streamChat: async (_messages, onToken, options) => {
+        sentOptions = options;
+        onToken('React is a JavaScript library.');
+        return {};
+      },
+    },
+    interviewerModel: 'qwen3:4b',
+    languageModels: { en: 'qwen3:4b' },
+  });
+  const response = new MockResponse();
+
+  await interviewer.stream({ message: 'What is React?', mode: 'doubt', speechEnabled: false }, response);
+
+  assert.equal(sentOptions.options.num_predict, CHAT_TOKEN_LIMITS.english);
+});
+
+test('uses the configured native-language token budget for Telugu replies', async () => {
+  let sentOptions;
+  const interviewer = createAIInterviewer({
+    ollama: {
+      listModels: async () => ['gemma3:4b'],
+      streamChat: async (_messages, onToken, options) => {
+        sentOptions = options;
+        onToken('తెలుగు సమాధానం.');
+        return {};
+      },
+    },
+    languageModels: { en: 'gemma3:4b', te: 'gemma3:4b', hi: 'gemma3:4b' },
+  });
+  const response = new MockResponse();
+
+  await interviewer.stream({ message: 'ప్రశ్న', language: 'Telugu', mode: 'doubt', speechEnabled: false }, response);
+
+  assert.equal(sentOptions.options.num_predict, CHAT_TOKEN_LIMITS.multilingual);
+});
+
+test('a slow first token keeps the configured model and shows a thinking status', async () => {
   const usedModels = [];
   const interviewer = createAIInterviewer({
     ollama: {
       listModels: async () => ['qwen3:4b', 'qwen2.5:3b'],
-      streamChat: async (_messages, onToken, { model, signal }) => {
+      streamChat: async (_messages, onToken, { model, signal, allowFallback }) => {
         usedModels.push(model);
-        if (model === 'qwen3:4b') {
-          await new Promise((resolve, reject) => {
-            signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
-          });
-        }
-        onToken('Fallback answer.');
+        assert.equal(allowFallback, false);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        assert.equal(signal.aborted, false);
+        onToken('Configured model answer.');
         return { totalDurationNs: 10_000_000 };
       },
     },
-    interviewerModel: 'qwen3:4b',
-    fallbackModel: 'qwen2.5:3b',
+    languageModels: { en: 'qwen3:4b', te: 'qwen3:4b', hi: 'qwen3:4b' },
     firstTokenTimeoutMs: 10,
   });
   const response = new MockResponse();
 
   await interviewer.stream({ message: 'Explain this idea.', mode: 'doubt' }, response);
 
-  assert.deepEqual(usedModels, ['qwen3:4b', 'qwen2.5:3b']);
-  assert.match(response.body, /The selected model was slow to start/u);
-  assert.match(response.body, /Fallback answer/u);
-  assert.match(response.body, /"model":"qwen2\.5:3b"/u);
+  assert.deepEqual(usedModels, ['qwen3:4b']);
+  assert.match(response.body, /Still thinking/u);
+  assert.match(response.body, /Configured model answer/u);
+  assert.doesNotMatch(response.body, /event: fallback/u);
+  assert.doesNotMatch(response.body, /switched to/u);
 });
 
-test('startup warmup retains the smaller fallback when the primary model is slow', async () => {
+test('startup warmup reports a fixed model failure instead of warming a fallback', async () => {
   const warmed = [];
   const interviewer = createAIInterviewer({
     ollama: {
@@ -412,15 +486,105 @@ test('startup warmup retains the smaller fallback when the primary model is slow
         return 'Ready';
       },
     },
-    interviewerModel: 'qwen3:4b',
-    fallbackModel: 'qwen2.5:3b',
-    firstTokenTimeoutMs: 10,
-    fallbackFirstTokenTimeoutMs: 100,
+    languageModels: { en: 'qwen3:4b', te: 'qwen3:4b', hi: 'qwen3:4b' },
   });
 
-  assert.deepEqual(await interviewer.warmup(), { model: 'qwen2.5:3b', fallback: true, questionBankIndexed: false });
-  assert.deepEqual(warmed.map(({ model }) => model), ['qwen3:4b', 'qwen2.5:3b']);
+  await assert.rejects(interviewer.warmup(), /warmup timed out/u);
+  assert.deepEqual(warmed.map(({ model }) => model), ['qwen3:4b']);
   assert.ok(warmed.every(({ signal }) => signal instanceof AbortSignal));
+});
+
+test('streams sentence audio and mouth cues in reply order', async () => {
+  const spoken = [];
+  const interviewer = createAIInterviewer({
+    ollama: {
+      listModels: async () => ['qwen3:4b'],
+      streamChat: async (_messages, onToken) => {
+        onToken('First sentence. ');
+        onToken('Second sentence.');
+      },
+    },
+    speech: {
+      synthesizeWithLipSync: async (text, options) => {
+        spoken.push({ text, language: options.language });
+        return {
+          audioUrl: `/api/interviewer/audio/${spoken.length}.wav`,
+          mouthCues: [{ start: 0, end: 0.2, value: 'A' }],
+        };
+      },
+    },
+    interviewerModel: 'qwen3:4b',
+  });
+  const response = new MockResponse();
+
+  await interviewer.stream({ message: 'Tell me something.', mode: 'doubt' }, response, 'owner');
+
+  assert.deepEqual(spoken, [
+    { text: 'First sentence.', language: 'en' },
+    { text: 'Second sentence.', language: 'en' },
+  ]);
+  assert.match(response.body, /event: speech\ndata: \{"text":"First sentence\."/u);
+  assert.ok(response.body.indexOf('First sentence.') < response.body.indexOf('Second sentence.'));
+  assert.match(response.body, /"mouthCues":\[\{"start":0,"end":0\.2,"value":"A"\}\]/u);
+  assert.match(response.body, /event: done/u);
+});
+
+test('starts the next sentence synthesis while preserving audio delivery order', async () => {
+  const started = [];
+  let resolveFirstAudio;
+  const firstAudio = new Promise((resolve) => { resolveFirstAudio = resolve; });
+  const interviewer = createAIInterviewer({
+    ollama: {
+      listModels: async () => ['qwen3:4b'],
+      streamChat: async (_messages, onToken) => {
+        onToken('First sentence. ');
+        await new Promise((resolve) => setImmediate(resolve));
+        onToken('Second sentence.');
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.deepEqual(started, ['First sentence.', 'Second sentence.']);
+        resolveFirstAudio({
+          audioUrl: '/api/interviewer/audio/1.wav',
+          mouthCues: [{ start: 0, end: 0.2, value: 'A' }]
+        });
+      },
+    },
+    speech: {
+      synthesizeWithLipSync: async (text) => {
+        started.push(text);
+        if (text === 'First sentence.') return firstAudio;
+        return {
+          audioUrl: '/api/interviewer/audio/2.wav',
+          mouthCues: [{ start: 0, end: 0.2, value: 'B' }]
+        };
+      },
+    },
+    interviewerModel: 'qwen3:4b',
+  });
+  const response = new MockResponse();
+
+  await interviewer.stream({ message: 'Tell me something.', mode: 'doubt' }, response, 'owner');
+
+  assert.ok(response.body.indexOf('/audio/1.wav') < response.body.indexOf('/audio/2.wav'));
+});
+
+test('keeps the text reply flowing when local speech generation fails', async () => {
+  const interviewer = createAIInterviewer({
+    ollama: {
+      listModels: async () => ['qwen3:4b'],
+      streamChat: async (_messages, onToken) => { onToken('The text reply survives.'); },
+    },
+    speech: {
+      synthesizeWithLipSync: async () => { throw new Error('Piper is unavailable.'); },
+    },
+    interviewerModel: 'qwen3:4b',
+  });
+  const response = new MockResponse();
+
+  await interviewer.stream({ message: 'Explain this idea.', mode: 'doubt' }, response);
+
+  assert.match(response.body, /event: token\ndata: \{"text":"The text reply survives\."\}/u);
+  assert.match(response.body, /event: speechError/u);
+  assert.match(response.body, /event: done/u);
 });
 
 test('a stopped Ollama service produces a clear streamed error', async () => {

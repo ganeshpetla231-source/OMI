@@ -1,11 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../ui/Button';
-
-// The interviewer character: one local clip. It plays while the interviewer is speaking, so the
-// character appears to explain the reply, and rests on a smiling frame the rest of the time.
-const CHARACTER_VIDEO = '/omi-character/character.mp4';
-const CHARACTER_POSTER = '/omi-character/character.jpg';
-const IDLE_FRAME_SECONDS = 9.8;
+import { OmiAvatar } from './OmiAvatar';
 
 export const INTERVIEWER_NAME = import.meta.env.VITE_INTERVIEWER_NAME?.trim() || 'OMI 9999';
 
@@ -37,14 +32,14 @@ export function InterviewerStage({
   amplitude = 0,
   amplitudeAvailable = false,
   onReady,
+  speechQueue = [],
+  playbackGeneration = 0,
+  onSpeechComplete,
+  onSpeakingChange,
+  onAudioError,
 }) {
-  const videoRef = useRef(null);
-  const [videoState, setVideoState] = useState('loading');
-  const [playbackFailed, setPlaybackFailed] = useState(false);
-  const ready = videoState !== 'loading';
-  const progress = ready ? 100 : 0;
-  const speaking = state === 'speaking';
-  const level = Math.min(1, Math.max(0, amplitude));
+  const [audioLevel, setAudioLevel] = useState(0);
+  const level = Math.max(audioLevel, Math.min(1, Math.max(0, amplitude)));
   const stateLabel = useMemo(() => {
     if (state === 'speaking') return `SPEAKING · ${name} · Panel`;
     if (state === 'listening') return 'LISTENING';
@@ -53,24 +48,8 @@ export function InterviewerStage({
   }, [name, state]);
 
   useEffect(() => {
-    if (ready) onReady?.();
-  }, [onReady, ready]);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || videoState !== 'loaded') return;
-    if (speaking) {
-      void Promise.resolve(video.play()).catch(() => setPlaybackFailed(true));
-      return;
-    }
-    video.pause();
-    try {
-      const duration = Number.isFinite(video.duration) ? video.duration : IDLE_FRAME_SECONDS;
-      video.currentTime = Math.min(IDLE_FRAME_SECONDS, Math.max(0, duration - 0.1));
-    } catch {
-      // Seeking is best-effort; the paused frame is still shown.
-    }
-  }, [speaking, videoState]);
+    onReady?.();
+  }, [onReady]);
 
   return (
     <section
@@ -79,23 +58,13 @@ export function InterviewerStage({
       className="relative flex min-h-0 flex-1 overflow-hidden rounded-2xl bg-[#d49a5d] text-white shadow-xl"
     >
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_78%_14%,rgba(255,235,173,.7),transparent_35%),linear-gradient(180deg,#efc98c_0%,#bd8351_55%,#5f493e_100%)]" />
-      <video
-        ref={videoRef}
-        className={`omi-character-video absolute inset-0 h-full w-full object-contain transition-transform duration-300 ${speaking ? 'omi-character-video--speaking' : ''}`}
-        src={CHARACTER_VIDEO}
-        poster={CHARACTER_POSTER}
-        style={{
-          transform: speaking && amplitudeAvailable
-            ? `translateY(${-level * 3}px) scale(${1 + level * 0.035})`
-            : undefined,
-        }}
-        muted
-        loop
-        playsInline
-        preload="auto"
-        aria-hidden="true"
-        onLoadedData={() => setVideoState('loaded')}
-        onError={() => setVideoState('failed')}
+      <OmiAvatar
+        speechQueue={speechQueue}
+        playbackGeneration={playbackGeneration}
+        onSpeechComplete={onSpeechComplete}
+        onSpeakingChange={onSpeakingChange}
+        onAudioError={onAudioError}
+        onLevel={setAudioLevel}
       />
       <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/10" />
 
@@ -103,25 +72,14 @@ export function InterviewerStage({
         {wakePhraseLabel}
       </div>
 
-      {!ready && (
-        <div className="absolute left-1/2 top-1/2 z-20 w-52 -translate-x-1/2 -translate-y-1/2 rounded-xl border border-white/30 bg-black/45 p-4 text-center backdrop-blur">
-          <div className="mx-auto mb-2 h-7 w-7 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-          <p className="text-sm font-semibold">{name} · {progress}%</p>
-          <progress className="mt-2 h-1.5 w-full accent-amber-300" max="100" value={progress} aria-label={`${name} clip loading ${progress}%`} />
-          <p className="mt-1 text-[11px] text-white/75">Loading local character clips</p>
-        </div>
-      )}
-
-      {(videoState === 'failed' || playbackFailed) && (
-        <p role="status" className="absolute left-4 top-16 z-20 rounded-lg bg-black/55 px-3 py-2 text-xs">
-          The local character video could not play; its still image remains available.
-        </p>
-      )}
-
       <div className="absolute bottom-36 left-1/2 z-10 -translate-x-1/2">
         <div className="flex items-center gap-2 whitespace-nowrap rounded-full border border-white/35 bg-black/45 px-3 py-2 text-sm font-semibold shadow-lg backdrop-blur">
           <span>{name}</span>
-          <AudioWave active={state === 'speaking'} level={amplitude} amplitudeAvailable={amplitudeAvailable} />
+          <AudioWave
+            active={state === 'speaking'}
+            level={level}
+            amplitudeAvailable={amplitudeAvailable || audioLevel > 0}
+          />
           <span className="sr-only">OMI Interviewer</span>
         </div>
         <p className="mt-1 text-center text-[10px] font-medium uppercase tracking-[0.16em] text-white/80">OMI Interviewer</p>

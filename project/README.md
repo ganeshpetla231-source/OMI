@@ -35,6 +35,48 @@ Start an interview with a topic, difficulty, and optional PDF. Questions are gen
 
 Use **Hear question** to play a question with the configured local Piper voice. Record an answer in clips up to 30 seconds; pause/resume a clip or add multiple clips, then edit the locally transcribed text before submitting. The browser converts each clip to WAV and the local Whisper.cpp model transcribes it using the selected language; the Web Speech API is not used. Local WAV copies are retained, and optional Cloudinary backups are private and asynchronous. Grant microphone permission to the local app when the browser asks. Text entry remains available as a fallback. **Skip question** records the skipped question and asks a distinct next question.
 
+## Ask OMI AI lip sync
+
+The Ask OMI AI panel synthesizes each completed reply sentence with the local Piper runtime and sends the WAV through Rhubarb Lip Sync. Audio and mouth cues are streamed to the browser in order; if Rhubarb is unavailable, the avatar uses audio levels, and if speech generation fails, the text reply still appears.
+
+The backend `.env` uses these Windows-relative defaults:
+
+```dotenv
+PIPER_PYTHON=runtime/piper-venv/Scripts/python.exe
+PIPER_VOICE=runtime/voices/en_US-ryan-medium.onnx
+PIPER_VOICE_CONFIG=runtime/voices/en_US-ryan-medium.onnx.json
+RHUBARB_PATH=runtime/rhubarb/rhubarb.exe
+```
+
+`setup.bat` installs Piper and its configured voices. Install Rhubarb from the Windows release zip (for example, `Rhubarb-Lip-Sync-1.14.0-Windows.zip`) into the configured path. From `project/`, PowerShell can extract it and copy the executable even if the zip contains a nested directory:
+
+```powershell
+New-Item -ItemType Directory -Force .\runtime\rhubarb | Out-Null
+Expand-Archive "$env:USERPROFILE\Downloads\Rhubarb-Lip-Sync-1.14.0-Windows.zip" "$env:TEMP\rhubarb-lip-sync" -Force
+$rhubarb = Get-ChildItem "$env:TEMP\rhubarb-lip-sync" -Filter rhubarb.exe -Recurse | Select-Object -First 1
+if (-not $rhubarb) { throw 'rhubarb.exe was not found in the extracted release.' }
+Copy-Item $rhubarb.FullName .\runtime\rhubarb\rhubarb.exe
+```
+
+Add the character artwork under `../Frontend/public/avatar/`:
+
+```text
+avatar/
+  head.png
+  blink.png
+  mouth_A.png
+  mouth_B.png
+  mouth_C.png
+  mouth_D.png
+  mouth_E.png
+  mouth_F.png
+  mouth_G.png
+  mouth_H.png
+  mouth_X.png
+```
+
+`head.png` should have a transparent/blank mouth area; the mouth and eye overlays are positioned relative to its canvas. Adjust `mouthPosition` and `blinkPosition` in `Frontend/src/components/interviewer/OmiAvatar.jsx` to fit the artwork. Start the app from `project/` with `.\start.bat`; the avatar audio controls are in the Ask OMI AI panel.
+
 ## Verify offline operation
 
 1. Complete setup and start Ollama while internet access is available; confirm both models are present with `ollama list`.

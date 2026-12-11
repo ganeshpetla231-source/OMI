@@ -365,11 +365,20 @@ test('local speech routes transcribe WAV uploads and return Piper WAV audio', as
   wav.write('RIFF', 0, 'ascii');
   wav.writeUInt32LE(36, 4);
   wav.write('WAVE', 8, 'ascii');
+  const lipSyncFilename = '00000000-0000-0000-0000-000000000001.wav';
+  const lipSyncPath = path.join(root, lipSyncFilename);
+  await fs.writeFile(lipSyncPath, wav);
   let transcribeCalls = 0;
   let transcriptionOptions;
   let synthesizedText = '';
   let synthesisOptions;
+  let lipSyncText = '';
+  let lipSyncOptions;
   const app = createApp({
+    verifyToken: (token) => ({
+      [TEST_TOKEN]: TEST_OWNER_ID,
+      'another-account': 'another-owner'
+    })[token] || null,
     speech: {
       capabilities: async () => ({ transcription: true, synthesis: true, voices: { en: true, te: true, hi: false } }),
       transcribe: async (filePath, options) => {
@@ -382,7 +391,18 @@ test('local speech routes transcribe WAV uploads and return Piper WAV audio', as
         synthesizedText = text;
         synthesisOptions = options;
         return wav;
-      }
+      },
+      synthesizeWithLipSync: async (text, options) => {
+        lipSyncText = text;
+        lipSyncOptions = options;
+        return {
+          audioUrl: `/api/interviewer/audio/${lipSyncFilename}`,
+          mouthCues: [{ start: 0, end: 0.2, value: 'A' }]
+        };
+      },
+      getLipSyncAudio: (filename, ownerId) => (
+        filename === lipSyncFilename && ownerId === TEST_OWNER_ID ? lipSyncPath : null
+      )
     },
     documentStorage: { list: async () => [] },
     speechStorage,
@@ -443,6 +463,27 @@ test('local speech routes transcribe WAV uploads and return Piper WAV audio', as
       assert.deepEqual(Buffer.from(await speechResponse.arrayBuffer()), wav);
       assert.equal(synthesizedText, 'స్థానికంగా మాట్లాడండి.');
       assert.deepEqual(synthesisOptions, { language: 'te' });
+
+      const lipSyncResponse = await fetch(`${baseUrl}/api/interviewer/synthesize`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'Hello there.', language: 'en' })
+      });
+      assert.equal(lipSyncResponse.status, 200);
+      assert.deepEqual(await lipSyncResponse.json(), {
+        text: 'Hello there.',
+        audioUrl: `/api/interviewer/audio/${lipSyncFilename}`,
+        mouthCues: [{ start: 0, end: 0.2, value: 'A' }]
+      });
+      assert.equal(lipSyncText, 'Hello there.');
+      assert.deepEqual(lipSyncOptions, { language: 'en', ownerId: TEST_OWNER_ID });
+      const lipSyncAudio = await fetch(`${baseUrl}/api/interviewer/audio/${lipSyncFilename}`);
+      assert.equal(lipSyncAudio.status, 200);
+      assert.deepEqual(Buffer.from(await lipSyncAudio.arrayBuffer()), wav);
+      const privateAudio = await fetch(`${baseUrl}/api/interviewer/audio/${lipSyncFilename}`, {
+        headers: { authorization: 'Bearer another-account' }
+      });
+      assert.equal(privateAudio.status, 404);
     });
   } finally {
     await fs.rm(root, { recursive: true, force: true });

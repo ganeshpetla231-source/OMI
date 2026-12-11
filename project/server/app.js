@@ -188,8 +188,9 @@ export function createApp({
   speechUploadLimitBytes = config.maxSpeechSegmentMb * 1024 * 1024
 } = {}) {
   const app = express();
-  const interviewer = interviewerOverride || createAIInterviewer({ ollama, documentStorage });
+  const interviewer = interviewerOverride || createAIInterviewer({ ollama, documentStorage, speech });
   app.locals.interviewer = interviewer;
+  app.locals.speech = speech;
   app.use(express.json({ limit: '8mb' }));
   app.post('/api/guest/logout', (request, response) => {
     expireGuestCookie(request, response);
@@ -364,6 +365,26 @@ export function createApp({
     response.setHeader('content-type', 'audio/wav');
     response.setHeader('content-length', audio.length);
     response.send(audio);
+  });
+
+  app.post('/api/interviewer/synthesize', async (request, response) => {
+    const text = typeof request.body?.text === 'string' ? request.body.text.trim() : '';
+    if (!text || text.length > 2000) {
+      throw new AppError(400, 'INVALID_SPEECH_TEXT', 'Provide text between 1 and 2,000 characters for local speech.');
+    }
+    const language = requestedLanguage(request.body?.language);
+    const audio = await speech.synthesizeWithLipSync(text, {
+      language,
+      ownerId: request.ownerId
+    });
+    response.json({ text, ...audio });
+  });
+
+  app.get('/api/interviewer/audio/:filename', async (request, response) => {
+    const audioPath = speech.getLipSyncAudio?.(request.params.filename, request.ownerId);
+    if (!audioPath) throw new AppError(404, 'AUDIO_NOT_FOUND', 'This local speech audio is unavailable or has expired.');
+    response.set('cache-control', 'private, max-age=3600');
+    response.type('audio/wav').send(await fsPromises.readFile(audioPath));
   });
 
   app.get('/api/interviewer/models', async (_request, response) => {

@@ -12,7 +12,9 @@ export function AuthLayout({ title, children }) {
       <OfflineBanner />
       <GuestBanner />
       <header className="glass-navigation flex min-h-16 items-center justify-between border-b px-4 sm:px-6">
-        <Link to="/" className="text-lg font-bold text-primary">{t('app.name')}</Link>
+        <Link to="/" aria-label={t('app.name')} className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <img src="/omi-logo.png" alt={t('app.name')} className="h-14 w-[84px] object-contain" />
+        </Link>
         <div className="flex items-center gap-2">
           <LanguageSelector />
           <ThemeToggle />

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, FileUp, Mic, Plus, Send, Video, Volume2, VolumeX, X } from 'lucide-react';
+import { Bot, FileUp, Mic, Plus, Send, Square, Video, Volume2, VolumeX, X } from 'lucide-react';
 import questionBank from '../../assets/seed/questions.bank.en.json';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Select';
@@ -8,8 +8,8 @@ import { useTranslation } from '../../context/LanguageContext';
 import { useAIInterviewerPanel } from '../../context/AIInterviewerContext';
 import { useInterviewer } from '../../hooks/useInterviewer';
 import { useSpeechRecognition } from '../../hooks/useSpeechRecognition';
-import { useSpeechSynthesis } from '../../hooks/useSpeechSynthesis';
 import { listLocalDocuments, uploadLocalDocument } from '../../services/localDocumentsApi';
+import { synthesizeInterviewerSpeech } from '../../services/api/interviewerApi';
 import { extractVideoFrames } from '../../utils/videoFrames';
 import { useLocation } from 'react-router-dom';
 import { INTERVIEWER_NAME, InterviewerStage } from './InterviewerStage';
@@ -35,6 +35,10 @@ function languageCode(language) {
   return 'en-IN';
 }
 
+function speechLanguageCode(language) {
+  return languageCode(language).split('-')[0];
+}
+
 function localizedText(language, key, values = {}) {
   const dictionary = interviewerTranslations[language] || english;
   const text = key.split('.').reduce((value, part) => value?.[part], dictionary)
@@ -49,25 +53,6 @@ function localizedText(language, key, values = {}) {
 function modelTimingLabel(timings) {
   if (!Number.isFinite(timings?.totalRequestMs)) return '';
   return `${(timings.totalRequestMs / 1000).toFixed(1)}s`;
-}
-
-// The interviewer speaks with a male voice. These are the male system voices on Windows, macOS
-// and Android; when the browser has one for the language it is used before any other voice.
-const MALE_VOICE_NAMES = /\b(david|mark|ravi|hemant|guy|george|james|richard|sean|ryan|daniel|alex|fred|aaron|arthur|rishi|prabhat|madhur|mohan|valluvar|tom|eddy|reed|rocko|grandpa|male)\b/iu;
-
-function localVoiceFor(voices, language) {
-  const prefix = languageCode(language).slice(0, 2).toLowerCase();
-  const languageVoices = voices.filter((voice) => voice.localService && voice.lang?.toLowerCase().startsWith(prefix));
-  const maleVoices = languageVoices.filter((voice) => MALE_VOICE_NAMES.test(voice.name || ''));
-  const localVoices = maleVoices.length ? maleVoices : languageVoices;
-  if (language === 'English') {
-    return localVoices.find((voice) => voice.lang.toLowerCase() === 'en-in')
-      || localVoices.find((voice) => voice.lang.toLowerCase() === 'en-us')
-      || localVoices[0]
-      || null;
-  }
-  const preferred = languageCode(language).toLowerCase();
-  return localVoices.find((voice) => voice.lang.toLowerCase() === preferred) || localVoices[0] || null;
 }
 
 function removeWakePhrase(transcript, name) {
@@ -101,7 +86,7 @@ function greetingLines(language, name) {
 }
 
 export function AIInterviewer() {
-  const { t, language: applicationLanguage } = useTranslation();
+  const { t } = useTranslation();
   const location = useLocation();
   const { open, launchOptions, openInterviewer, closeInterviewer } = useAIInterviewerPanel();
   const interviewer = useInterviewer();
@@ -118,8 +103,9 @@ export function AIInterviewer() {
   const [extractingVideo, setExtractingVideo] = useState(false);
   const [speakerEnabled, setSpeakerEnabled] = useState(true);
   const [speechError, setSpeechError] = useState('');
-  const [browserSpeaking, setBrowserSpeaking] = useState(false);
-  const [localVoices, setLocalVoices] = useState([]);
+  const [avatarSpeaking, setAvatarSpeaking] = useState(false);
+  const [speechQueue, setSpeechQueue] = useState([]);
+  const [playbackGeneration, setPlaybackGeneration] = useState(0);
   const [speakerState, setSpeakerState] = useState('ready');
   const [caption, setCaption] = useState('');
   const [gesture, setGesture] = useState('idle');
@@ -133,103 +119,50 @@ export function AIInterviewer() {
   const sentenceQueueRef = useRef(Promise.resolve());
   const speechGenerationRef = useRef(0);
   const speakerEnabledRef = useRef(true);
-  const browserUtteranceRef = useRef(null);
-  const browserSpeechResolveRef = useRef(null);
   const greetingStartedRef = useRef(false);
   const explanationTimerRef = useRef(null);
-  const voiceOutput = useSpeechSynthesis({
-    language: { English: 'en', Telugu: 'te', Hindi: 'hi' }[interviewer.language]
-      || { en: 'en', te: 'te', hi: 'hi' }[applicationLanguage]
-      || 'en',
-    rate: 1,
-  });
-  const voiceOutputRef = useRef(voiceOutput);
-  voiceOutputRef.current = voiceOutput;
 
   const cancelSpeech = useCallback(() => {
     speechGenerationRef.current += 1;
     sentenceQueueRef.current = Promise.resolve();
-    voiceOutputRef.current.cancel();
-    browserSpeechResolveRef.current?.(false);
-    globalThis.speechSynthesis?.cancel?.();
-    setBrowserSpeaking(false);
+    setSpeechQueue([]);
+    setPlaybackGeneration((generation) => generation + 1);
   }, []);
 
-  const playBrowserVoice = useCallback((text, voice, language) => new Promise((resolve) => {
-    const speechSynthesis = globalThis.speechSynthesis;
-    if (!speechSynthesis || typeof globalThis.SpeechSynthesisUtterance !== 'function') {
-      resolve(false);
-      return;
+  const enqueueSpeech = useCallback((segment) => {
+    if (!speakerEnabledRef.current || !segment?.audioUrl) return;
+    if (segment.text) {
+      setCaption(segment.text);
+      setGesture(gestureForSentence(segment.text));
     }
-    speechSynthesis.cancel();
-    const utterance = new globalThis.SpeechSynthesisUtterance(text);
-    utterance.lang = languageCode(language);
-    utterance.voice = voice;
-    const finish = (played) => {
-      if (browserUtteranceRef.current !== utterance) {
-        resolve(played);
-        return;
-      }
-      browserUtteranceRef.current = null;
-      browserSpeechResolveRef.current = null;
-      setBrowserSpeaking(false);
-      resolve(played);
-    };
-    browserUtteranceRef.current = utterance;
-    browserSpeechResolveRef.current = finish;
-    utterance.onstart = () => {
-      if (browserUtteranceRef.current === utterance) setBrowserSpeaking(true);
-    };
-    utterance.onend = () => finish(true);
-    utterance.onerror = (event) => {
-      if (event.error !== 'canceled' && event.error !== 'interrupted') {
-        setSpeechError(event.error || t('aiInterviewer.localVoiceUnavailable'));
-      }
-      finish(false);
-    };
-    try {
-      speechSynthesis.speak(utterance);
-    } catch (error) {
-      setSpeechError(error.message || t('aiInterviewer.localVoiceUnavailable'));
-      finish(false);
-    }
-  }), [t]);
+    setSpeechQueue((current) => [...current, segment]);
+  }, []);
 
-  const speakText = useCallback(async (text, language = interviewer.language) => {
-    setSpeechError('');
-    const browserVoice = localVoiceFor(localVoices, language);
-    if (voiceOutput.voiceAvailable) {
-      const played = await voiceOutput.speak(text);
-      if (played) return true;
-      if (browserVoice) return playBrowserVoice(text, browserVoice, language);
-      if (voiceOutput.errorMessage) setSpeechError(voiceOutput.errorMessage);
-      return false;
-    }
-    if (browserVoice) return playBrowserVoice(text, browserVoice, language);
-    setSpeechError(t('aiInterviewer.localVoiceUnavailable'));
-    return false;
-  }, [interviewer.language, localVoices, playBrowserVoice, t, voiceOutput]);
-
-  useEffect(() => {
-    const selectedLanguage = { en: 'English', te: 'Telugu', hi: 'Hindi' }[applicationLanguage];
-    if (selectedLanguage && interviewer.language !== selectedLanguage) {
-      interviewer.setLanguage(selectedLanguage);
-    }
-  }, [applicationLanguage, interviewer.language, interviewer.setLanguage]);
+  const completeSpeech = useCallback((audioUrl) => {
+    setSpeechQueue((current) => current.filter((segment) => segment.audioUrl !== audioUrl));
+  }, []);
 
   const queueSpeech = useCallback((sentence, { language = interviewer.language, gesture: requestedGesture } = {}) => {
     const text = String(sentence || '').trim();
-    if (!text) return Promise.resolve(false);
+    if (!text || !speakerEnabledRef.current) return Promise.resolve(false);
     const generation = speechGenerationRef.current;
     sentenceQueueRef.current = sentenceQueueRef.current.catch(() => false).then(async () => {
-      if (generation !== speechGenerationRef.current) return false;
+      if (generation !== speechGenerationRef.current || !speakerEnabledRef.current) return false;
+      setSpeechError('');
       setCaption(text);
       setGesture(requestedGesture || gestureForSentence(text));
-      if (!speakerEnabledRef.current) return false;
-      return speakText(text, language);
+      try {
+        const speech = await synthesizeInterviewerSpeech(text, speechLanguageCode(language));
+        if (generation !== speechGenerationRef.current || !speakerEnabledRef.current) return false;
+        enqueueSpeech(speech);
+        return true;
+      } catch (error) {
+        if (generation === speechGenerationRef.current) setSpeechError(error.message);
+        return false;
+      }
     });
     return sentenceQueueRef.current;
-  }, [interviewer.language, speakText]);
+  }, [enqueueSpeech, interviewer.language]);
 
   const refreshPdfs = useCallback(async () => {
     const items = await listLocalDocuments();
@@ -259,9 +192,15 @@ export function AIInterviewer() {
       documentId: pdfId,
       videoFrames,
     }, {
-      onSentence: (sentence) => { void queueSpeech(sentence); },
+      onSentence: (sentence) => {
+        setCaption(sentence);
+        setGesture(gestureForSentence(sentence));
+      },
+      speechEnabled: speakerEnabledRef.current,
+      onSpeech: enqueueSpeech,
+      onSpeechError: setSpeechError,
     });
-  }, [cancelSpeech, contextText, interviewer.sendMessage, interviewer.sending, location.pathname, pdfId, queueSpeech, videoFrames]);
+  }, [cancelSpeech, contextText, enqueueSpeech, interviewer.sendMessage, interviewer.sending, location.pathname, pdfId, videoFrames]);
 
   const handleVoiceAutoSend = useCallback((result) => {
     const transcript = removeWakePhrase(result.transcript, INTERVIEWER_NAME);
@@ -315,19 +254,6 @@ export function AIInterviewer() {
   const hasProcessingPdfs = pdfs.some((pdf) => !pdf.ready && !pdf.error);
 
   useEffect(() => {
-    const synthesis = globalThis.speechSynthesis;
-    if (!synthesis) return undefined;
-    const updateVoices = () => setLocalVoices(synthesis.getVoices().filter((voice) => voice.localService));
-    updateVoices();
-    synthesis.addEventListener?.('voiceschanged', updateVoices);
-    if (!synthesis.addEventListener) synthesis.onvoiceschanged = updateVoices;
-    return () => {
-      synthesis.removeEventListener?.('voiceschanged', updateVoices);
-      if (!synthesis.removeEventListener && synthesis.onvoiceschanged === updateVoices) synthesis.onvoiceschanged = null;
-    };
-  }, []);
-
-  useEffect(() => {
     if (!open || !launchOptions.id) return;
     if (launchOptions.mode) interviewer.setMode(launchOptions.mode);
     if (launchOptions.skill) interviewer.setSkill(launchOptions.skill);
@@ -361,11 +287,11 @@ export function AIInterviewer() {
   }, [cancelSpeech, speakerEnabled]);
 
   useEffect(() => {
-    if (voiceOutput.speaking || browserSpeaking) setSpeakerState('speaking');
+    if (avatarSpeaking) setSpeakerState('speaking');
     else if (voice.listening) setSpeakerState('listening');
-    else if (interviewer.sending || voiceOutput.preparing) setSpeakerState('thinking');
+    else if (interviewer.sending) setSpeakerState('thinking');
     else setSpeakerState('ready');
-  }, [browserSpeaking, interviewer.sending, voice.listening, voiceOutput.preparing, voiceOutput.speaking]);
+  }, [avatarSpeaking, interviewer.sending, voice.listening]);
 
   const onStageReady = useCallback(() => setStageReady(true), []);
 
@@ -386,11 +312,6 @@ export function AIInterviewer() {
   useEffect(() => () => {
     videoJobRef.current += 1;
     if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
-    browserUtteranceRef.current = null;
-    browserSpeechResolveRef.current?.(false);
-    browserSpeechResolveRef.current = null;
-    globalThis.speechSynthesis?.cancel?.();
-    voiceOutputRef.current.cancel();
     if (explanationTimerRef.current) window.clearTimeout(explanationTimerRef.current);
   }, []);
 
@@ -456,17 +377,20 @@ export function AIInterviewer() {
     void interviewer.sendMessage(prompt, requestContext, {
       settings,
       hidden: true,
-      onSentence: (sentence) => {
+      onSentence: () => {
         receivedSentence = true;
         if (explanationTimerRef.current) window.clearTimeout(explanationTimerRef.current);
-        if (!fallbackSpoken) void queueSpeech(sentence, { language: settings.language });
       },
+      speechEnabled: speakerEnabledRef.current,
+      onSpeech: enqueueSpeech,
+      onSpeechError: setSpeechError,
     }).then(() => {
       if (explanationTimerRef.current) window.clearTimeout(explanationTimerRef.current);
       if (!receivedSentence) speakFallback();
     });
   }, [
     contextText,
+    enqueueSpeech,
     difficultyOptions,
     interviewer.sendMessage,
     languageOptions,
@@ -480,6 +404,11 @@ export function AIInterviewer() {
     t,
     videoFrames,
   ]);
+
+  const stopSpeech = () => {
+    cancelSpeech();
+    setAvatarSpeaking(false);
+  };
 
   const continueIntro = () => {
     if (introIndex < 0) return;
@@ -637,6 +566,17 @@ export function AIInterviewer() {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {(avatarSpeaking || speechQueue.length > 0) && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-white hover:bg-white/10 hover:text-white"
+              aria-label={t('aiInterviewer.stop')}
+              onClick={stopSpeech}
+            >
+              <Square aria-hidden="true" className="h-4 w-4" />
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon"
@@ -673,8 +613,11 @@ export function AIInterviewer() {
           onContinue={introIndex >= 0 ? continueIntro : undefined}
           continueLabel={t('aiInterviewer.continueIntro')}
           wakePhraseLabel={t('aiInterviewer.stageWakePhrase', { name: INTERVIEWER_NAME })}
-          amplitude={voiceOutput.audioLevel}
-          amplitudeAvailable={voiceOutput.amplitudeAvailable}
+          speechQueue={speechQueue}
+          playbackGeneration={playbackGeneration}
+          onSpeechComplete={completeSpeech}
+          onSpeakingChange={setAvatarSpeaking}
+          onAudioError={(error) => setSpeechError(error.message)}
           onReady={onStageReady}
         />
 
@@ -841,8 +784,8 @@ export function AIInterviewer() {
             {interviewer.error && <p role="alert" className="mb-2 text-xs text-red-200">{interviewer.error.message}</p>}
             {pdfError && <p role="alert" className="mb-2 text-xs text-red-200">{pdfError}</p>}
             {!selectedPdfReady && <p role="status" className="mb-2 text-xs text-amber-200">{t('aiInterviewer.pdfProcessing')}</p>}
-            {(voice.errorMessage || voiceOutput.errorMessage || speechError) && (
-              <p role="status" className="mb-2 text-xs text-amber-200">{speechError || voice.errorMessage || voiceOutput.errorMessage}</p>
+            {(voice.errorMessage || speechError) && (
+              <p role="status" className="mb-2 text-xs text-amber-200">{speechError || voice.errorMessage}</p>
             )}
             {voice.transcribing && <p role="status" className="mb-2 text-xs text-white/65">{t('aiInterviewer.transcribing')}</p>}
             {videoError && <p role="alert" className="mb-2 text-xs text-red-200">{videoError}</p>}

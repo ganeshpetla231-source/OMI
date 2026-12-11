@@ -36,6 +36,34 @@ export async function prepareInterviewerModel(model) {
   return result;
 }
 
+export async function synthesizeInterviewerSpeech(text, language = 'en', signal) {
+  const response = await localServiceRequest(`${localSpeechApiBase}/interviewer/synthesize`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text, language }),
+    signal,
+  });
+  if (!response.ok) throw await responseError(response);
+  const result = await response.json();
+  if (typeof result.text !== 'string'
+    || typeof result.audioUrl !== 'string'
+    || !Array.isArray(result.mouthCues)) {
+    throw new Error('The local AI Interviewer returned invalid speech audio.');
+  }
+  return result;
+}
+
+export async function fetchInterviewerAudio(audioUrl, signal) {
+  if (typeof audioUrl !== 'string' || !audioUrl.startsWith('/api/interviewer/audio/')) {
+    throw new Error('The local AI Interviewer returned an invalid audio URL.');
+  }
+  const apiSuffix = audioUrl.slice('/api'.length);
+  const apiBase = localSpeechApiBase.replace(/\/$/u, '');
+  const response = await localServiceRequest(`${apiBase}${apiSuffix}`, { signal });
+  if (!response.ok) throw await responseError(response);
+  return response.blob();
+}
+
 export async function streamInterviewerChat(payload, { signal, onEvent } = {}) {
   const response = await localServiceRequest(`${localSpeechApiBase}/interviewer/chat`, {
     method: 'POST',

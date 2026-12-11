@@ -59,6 +59,10 @@ export const config = {
   maxSpeechSegmentMb: positiveInteger(process.env.MAX_SPEECH_SEGMENT_MB, 100),
   whisperExecutable: path.resolve(projectRoot, process.env.WHISPER_EXECUTABLE || 'runtime/whisper/whisper-cli.exe'),
   whisperModel: path.resolve(projectRoot, process.env.WHISPER_MODEL || 'runtime/models/ggml-base.bin'),
+  // Optional larger Whisper model used only for Telugu and Hindi microphone input.
+  whisperTeluguHindiModel: process.env.WHISPER_TELUGU_HINDI_MODEL?.trim()
+    ? path.resolve(projectRoot, process.env.WHISPER_TELUGU_HINDI_MODEL.trim())
+    : '',
   piperExecutable: path.resolve(projectRoot, process.env.PIPER_EXECUTABLE || 'runtime/piper-venv/Scripts/piper.exe'),
   piperPython: path.resolve(projectRoot, process.env.PIPER_PYTHON || 'runtime/piper-venv/Scripts/python.exe'),
   piperVoiceModel: path.resolve(projectRoot, process.env.PIPER_VOICE || process.env.PIPER_VOICE_MODEL || 'runtime/voices/en_US-ryan-medium.onnx'),

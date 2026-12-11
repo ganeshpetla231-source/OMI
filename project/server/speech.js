@@ -2,10 +2,20 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { StringDecoder } from 'node:string_decoder';
 import { AppError } from './errors.js';
 import { config } from './env.js';
 
-function runCommand(executable, args, { input = '', timeoutMs, errorCode, label, env }) {
+function runCommand(executable, args, {
+  input = '',
+  timeoutMs,
+  errorCode,
+  label,
+  env,
+  signal,
+  waitForCloseOnAbort = false
+}) {
   return new Promise((resolve, reject) => {
     let child;
     try {
@@ -23,6 +33,17 @@ function runCommand(executable, args, { input = '', timeoutMs, errorCode, label,
     let stdout = '';
     let stderr = '';
     let settled = false;
+    let abortError = null;
+    const abort = () => {
+      const error = new Error(`Local ${label} was cancelled.`);
+      error.name = 'AbortError';
+      child.kill();
+      if (waitForCloseOnAbort) {
+        abortError = error;
+        return;
+      }
+      finish(error);
+    };
     const timer = setTimeout(() => {
       child.kill();
       finish(new AppError(504, 'SPEECH_PROCESS_TIMEOUT', `Local ${label} took too long. Try a shorter voice segment.`));
@@ -32,6 +53,7 @@ function runCommand(executable, args, { input = '', timeoutMs, errorCode, label,
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
       if (error) reject(error);
       else resolve(result);
     }
@@ -45,9 +67,13 @@ function runCommand(executable, args, { input = '', timeoutMs, errorCode, label,
       if (stderr.length < 16 * 1024) stderr += data.slice(0, 16 * 1024 - stderr.length);
     });
     child.once('error', (error) => {
-      finish(new AppError(503, errorCode, `Could not start local ${label}: ${error.message}`));
+      finish(abortError || new AppError(503, errorCode, `Could not start local ${label}: ${error.message}`));
     });
     child.once('close', (code) => {
+      if (abortError) {
+        finish(abortError);
+        return;
+      }
       if (code !== 0) {
         const detail = stderr.trim().slice(-1200);
         finish(new AppError(502, errorCode, `Local ${label} failed${detail ? `: ${detail}` : ` with exit code ${code}`}`));
@@ -55,6 +81,11 @@ function runCommand(executable, args, { input = '', timeoutMs, errorCode, label,
       }
       finish(null, { stdout, stderr });
     });
+    if (signal?.aborted) {
+      abort();
+      return;
+    }
+    signal?.addEventListener('abort', abort, { once: true });
     child.stdin.on('error', (error) => {
       if (error.code !== 'EPIPE') {
         finish(new AppError(502, errorCode, `Could not send input to local ${label}: ${error.message}`));
@@ -97,18 +128,327 @@ function whisperPrompt(value) {
   return value.replace(/[\u0000-\u001f\u007f]/gu, ' ').trim().slice(0, 500);
 }
 
+async function statIfPresent(filePath) {
+  try {
+    return await fs.stat(filePath);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
 export function createSpeechService({
   whisperExecutable = config.whisperExecutable,
   whisperModel = config.whisperModel,
   piperExecutable = config.piperExecutable,
+  piperPython = config.piperPython,
   piperVoiceModel = config.piperVoiceModel,
   piperVoiceConfig = config.piperVoiceConfig,
-  piperVoices = config.piperVoices
+  piperVoices = config.piperVoices,
+  rhubarbExecutable = config.rhubarbExecutable,
+  lipSyncAudioDir = config.lipSyncAudioDir,
+  lipSyncRetentionMs = 60 * 60 * 1000
 } = {}) {
   const voices = {
     ...piperVoices,
     en: { model: piperVoiceModel, config: piperVoiceConfig }
   };
+  const lipSyncFiles = new Map();
+  const piperWorkers = new Map();
+  const piperWorkerScript = path.join(config.projectRoot, 'scripts', 'piper-worker.py');
+
+  function failPiperWorker(worker, error) {
+    if (worker.closed) return;
+    worker.closed = true;
+    clearTimeout(worker.readyTimer);
+    if (piperWorkers.get(worker.language) === worker) piperWorkers.delete(worker.language);
+    if (!worker.readySettled) {
+      worker.readySettled = true;
+      worker.rejectReady(error);
+    }
+    if (worker.activeJob) worker.activeJob.reject(error);
+    for (const job of worker.queue) job.reject(error);
+    worker.activeJob = null;
+    worker.queue.length = 0;
+    if (!worker.intentionalClose) worker.child?.kill();
+  }
+
+  function pumpPiperWorker(worker) {
+    if (worker.closed || !worker.readySettled || worker.activeJob) return;
+    while (worker.queue.length) {
+      const job = worker.queue.shift();
+      if (job.cancelled) continue;
+      worker.activeJob = job;
+      worker.child.stdin.write(`${JSON.stringify({ id: job.id, text: job.text })}\n`, (error) => {
+        if (error) {
+          failPiperWorker(worker, new AppError(502, 'SYNTHESIS_FAILED', `Could not send text to the ${worker.language} Piper worker: ${error.message}`));
+        }
+      });
+      return;
+    }
+  }
+
+  function handlePiperWorkerMessage(worker, message) {
+    if (worker.closed) return;
+    if (message.ready === true) {
+      worker.readySettled = true;
+      clearTimeout(worker.readyTimer);
+      worker.resolveReady(worker);
+      console.info(`[speech] Piper worker ready for ${worker.language}.`);
+      pumpPiperWorker(worker);
+      return;
+    }
+    if (message.ready === false) {
+      failPiperWorker(worker, new AppError(502, 'SYNTHESIS_FAILED', `Piper worker could not load the ${worker.language} voice: ${message.error || 'unknown error'}`));
+      return;
+    }
+    const job = worker.activeJob;
+    if (!job || job.id !== message.id) return;
+    worker.activeJob = null;
+    if (!job.settled) {
+      if (typeof message.error === 'string') {
+        job.reject(new AppError(502, 'SYNTHESIS_FAILED', `Piper speech synthesis failed: ${message.error}`));
+      } else if (typeof message.audio !== 'string') {
+        job.reject(new AppError(502, 'INVALID_SYNTHESIS_OUTPUT', 'Piper worker returned an invalid audio response.'));
+      } else {
+        job.resolve(Buffer.from(message.audio, 'base64'));
+      }
+    }
+    pumpPiperWorker(worker);
+  }
+
+  async function startPiperWorker(language) {
+    const existing = piperWorkers.get(language);
+    if (existing) return existing.ready;
+
+    const voice = voices[language];
+    let resolveReady;
+    let rejectReady;
+    const worker = {
+      language,
+      child: null,
+      queue: [],
+      activeJob: null,
+      readySettled: false,
+      closed: false,
+      intentionalClose: false,
+      readyTimer: null,
+      resolveReady: null,
+      rejectReady: null,
+      ready: null
+    };
+    worker.ready = new Promise((resolve, reject) => {
+      resolveReady = resolve;
+      rejectReady = reject;
+    });
+    worker.resolveReady = resolveReady;
+    worker.rejectReady = rejectReady;
+    piperWorkers.set(language, worker);
+
+    try {
+      await Promise.all([
+        requireAsset(piperPython, 'Piper Python interpreter', 'PIPER_NOT_INSTALLED'),
+        requireAsset(piperWorkerScript, 'Piper worker script', 'PIPER_NOT_INSTALLED'),
+        requireAsset(voice.model, `${language} Piper voice model`, 'PIPER_VOICE_MISSING'),
+        requireAsset(voice.config, `${language} Piper voice configuration`, 'PIPER_VOICE_CONFIG_MISSING')
+      ]);
+      worker.child = spawn(piperPython, [
+        '-u',
+        piperWorkerScript,
+        voice.model,
+        voice.config,
+        language
+      ], {
+        cwd: config.projectRoot,
+        windowsHide: true,
+        env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+        stdio: ['pipe', 'pipe', 'pipe']
+      });
+    } catch (error) {
+      const workerError = error instanceof AppError
+        ? error
+        : new AppError(503, 'PIPER_NOT_INSTALLED', `Could not start the ${language} Piper worker: ${error.message}`);
+      failPiperWorker(worker, workerError);
+      return worker.ready;
+    }
+
+    const decoder = new StringDecoder('utf8');
+    let output = '';
+    let stderr = '';
+    const consumeLines = (chunk) => {
+      output += chunk;
+      const lines = output.split('\n');
+      output = lines.pop() || '';
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          handlePiperWorkerMessage(worker, JSON.parse(line));
+        } catch (error) {
+          failPiperWorker(worker, new AppError(502, 'SYNTHESIS_FAILED', `The ${language} Piper worker returned invalid output: ${error.message}`));
+          return;
+        }
+      }
+    };
+    worker.child.stdout.on('data', (chunk) => consumeLines(decoder.write(chunk)));
+    worker.child.stdout.on('end', () => {
+      consumeLines(decoder.end());
+      if (output.trim() && !worker.closed) {
+        try {
+          handlePiperWorkerMessage(worker, JSON.parse(output));
+        } catch (error) {
+          failPiperWorker(worker, new AppError(502, 'SYNTHESIS_FAILED', `The ${language} Piper worker returned invalid output: ${error.message}`));
+        }
+      }
+    });
+    worker.child.stderr.setEncoding('utf8');
+    worker.child.stderr.on('data', (chunk) => {
+      if (stderr.length < 16 * 1024) stderr += chunk.slice(0, 16 * 1024 - stderr.length);
+    });
+    worker.child.once('error', (error) => {
+      failPiperWorker(worker, new AppError(503, 'PIPER_NOT_INSTALLED', `Could not start the ${language} Piper worker: ${error.message}`));
+    });
+    worker.child.stdin.on('error', (error) => {
+      if (error.code !== 'EPIPE') {
+        failPiperWorker(worker, new AppError(502, 'SYNTHESIS_FAILED', `Could not send text to the ${language} Piper worker: ${error.message}`));
+      }
+    });
+    worker.child.once('close', (code) => {
+      if (!worker.intentionalClose) {
+        const detail = stderr.trim().slice(-800);
+        failPiperWorker(worker, new AppError(502, 'SYNTHESIS_FAILED', `The ${language} Piper worker exited${detail ? `: ${detail}` : ` with code ${code}`}`));
+      } else {
+        worker.closed = true;
+      }
+    });
+    worker.readyTimer = setTimeout(() => {
+      failPiperWorker(worker, new AppError(504, 'SPEECH_PROCESS_TIMEOUT', `The ${language} Piper worker did not finish loading its voice.`));
+    }, 60000);
+    return worker.ready;
+  }
+
+  async function synthesizeWithPiperWorker(language, text, signal) {
+    const worker = await startPiperWorker(language);
+    if (signal?.aborted) {
+      const error = new Error('Local Piper synthesis was cancelled.');
+      error.name = 'AbortError';
+      throw error;
+    }
+    if (worker.closed || !worker.child?.stdin.writable) {
+      throw new AppError(502, 'SYNTHESIS_FAILED', `The ${language} Piper worker is not available.`);
+    }
+    const id = randomUUID();
+    return new Promise((resolve, reject) => {
+      const job = {
+        id,
+        text,
+        signal,
+        timer: null,
+        abort: null,
+        cancelled: false,
+        settled: false,
+        resolve: null,
+        reject: null
+      };
+      const finish = (error, audio) => {
+        if (job.settled) return;
+        job.settled = true;
+        clearTimeout(job.timer);
+        signal?.removeEventListener('abort', job.abort);
+        if (error) reject(error);
+        else resolve(audio);
+      };
+      job.resolve = (audio) => finish(null, audio);
+      job.reject = (error) => finish(error);
+      job.abort = () => {
+        const error = new Error('Local Piper synthesis was cancelled.');
+        error.name = 'AbortError';
+        job.cancelled = true;
+        const queuedIndex = worker.queue.indexOf(job);
+        if (queuedIndex >= 0) worker.queue.splice(queuedIndex, 1);
+        finish(error);
+      };
+      job.timer = setTimeout(() => {
+        const error = new AppError(504, 'SPEECH_PROCESS_TIMEOUT', 'Local Piper speech synthesis took too long.');
+        if (worker.activeJob === job) {
+          finish(error);
+          failPiperWorker(worker, error);
+          return;
+        }
+        const queuedIndex = worker.queue.indexOf(job);
+        if (queuedIndex >= 0) worker.queue.splice(queuedIndex, 1);
+        finish(error);
+      }, 60000);
+      if (signal?.aborted) {
+        job.abort();
+        return;
+      }
+      signal?.addEventListener('abort', job.abort, { once: true });
+      worker.queue.push(job);
+      pumpPiperWorker(worker);
+    });
+  }
+
+  async function cleanupLipSyncFiles() {
+    await fs.mkdir(lipSyncAudioDir, { recursive: true });
+    const now = Date.now();
+    for (const entry of await fs.readdir(lipSyncAudioDir, { withFileTypes: true })) {
+      const entryPath = path.join(lipSyncAudioDir, entry.name);
+      if (entry.isDirectory() && entry.name.startsWith('.working-')) {
+        const info = await statIfPresent(entryPath);
+        if (!info) continue;
+        if (now - info.mtimeMs > lipSyncRetentionMs) {
+          await fs.rm(entryPath, { recursive: true, force: true });
+        }
+        continue;
+      }
+      if (!entry.isFile() || !entry.name.endsWith('.wav')) continue;
+      const info = await statIfPresent(entryPath);
+      if (!info) continue;
+      if (now - info.mtimeMs > lipSyncRetentionMs) {
+        await fs.unlink(entryPath);
+        lipSyncFiles.delete(entry.name);
+      }
+    }
+  }
+
+  async function warmup() {
+    const availableVoices = await voiceCapabilities();
+    for (const [language, available] of Object.entries(availableVoices)) {
+      if (available) await startPiperWorker(language);
+    }
+    return availableVoices;
+  }
+
+  async function close() {
+    const workers = [...piperWorkers.values()];
+    piperWorkers.clear();
+    await Promise.all(workers.map((worker) => new Promise((resolve) => {
+      if (!worker.child || worker.child.exitCode !== null) {
+        worker.closed = true;
+        resolve();
+        return;
+      }
+      worker.intentionalClose = true;
+      const timer = setTimeout(() => worker.child.kill(), 3000);
+      worker.child.once('close', () => {
+        clearTimeout(timer);
+        worker.closed = true;
+        resolve();
+      });
+      worker.child.stdin.end();
+    })));
+  }
+
+  const cleanupTimer = setInterval(() => {
+    void cleanupLipSyncFiles().catch((error) => {
+      console.error(`[lip-sync-cleanup] ${error.message}`);
+    });
+  }, 15 * 60 * 1000);
+  cleanupTimer.unref?.();
+  void cleanupLipSyncFiles().catch((error) => {
+    console.error(`[lip-sync-cleanup] ${error.message}`);
+  });
+
   async function voiceCapabilities() {
     return Object.fromEntries(await Promise.all(Object.entries(voices).map(async ([language, voice]) => {
       const available = await Promise.all([voice.model, voice.config].map(async (filePath) => {
@@ -125,6 +465,9 @@ export function createSpeechService({
   }
 
   return {
+    warmup,
+    close,
+
     async capabilities() {
       const available = async (filePath) => {
         try {
@@ -211,6 +554,148 @@ export function createSpeechService({
       } finally {
         await fs.rm(outputDirectory, { recursive: true, force: true });
       }
+    },
+
+    async synthesizeWithLipSync(text, {
+      language = 'en',
+      ownerId,
+      signal,
+      timingRequestId,
+      sentenceNumber
+    } = {}) {
+      const languageCode = whisperLanguage(language);
+      if (!['en', 'te', 'hi'].includes(languageCode)) {
+        throw new AppError(400, 'UNSUPPORTED_SPEECH_LANGUAGE', 'Choose English, Telugu, or Hindi for speech output.');
+      }
+      const voice = voices[languageCode];
+      await Promise.all([
+        requireAsset(voice.model, `${languageCode} Piper voice model`, 'PIPER_VOICE_MISSING'),
+        requireAsset(voice.config, `${languageCode} Piper voice configuration`, 'PIPER_VOICE_CONFIG_MISSING')
+      ]);
+
+      const id = randomUUID();
+      await fs.mkdir(lipSyncAudioDir, { recursive: true });
+      const workingDirectory = await fs.mkdtemp(path.join(lipSyncAudioDir, '.working-'));
+      const wavPath = path.join(workingDirectory, 'speech.wav');
+      const dialogPath = path.join(workingDirectory, 'dialog.txt');
+      const cuesPath = path.join(workingDirectory, 'cues.json');
+      const filename = `${id}.wav`;
+      const audioPath = path.join(lipSyncAudioDir, filename);
+      let deferWorkingCleanup = false;
+      let rhubarbAbortListener = null;
+      try {
+        await fs.writeFile(dialogPath, text.trim(), 'utf8');
+        const piperStarted = performance.now();
+        if (timingRequestId) {
+          console.info(`[ask-omi-timing] request=${timingRequestId} Piper synthesis started sentence=${sentenceNumber}`);
+        }
+        const wav = await synthesizeWithPiperWorker(languageCode, text.trim(), signal);
+        await fs.writeFile(wavPath, wav);
+        if (timingRequestId) {
+          console.info(`[ask-omi-timing] request=${timingRequestId} Piper done sentence=${sentenceNumber} duration=${Math.round(performance.now() - piperStarted)}ms`);
+        }
+        const wavInfo = await fs.stat(wavPath);
+        const wavHeader = await fs.open(wavPath, 'r');
+        const wavMagic = Buffer.alloc(12);
+        try {
+          await wavHeader.read(wavMagic, 0, wavMagic.length, 0);
+        } finally {
+          await wavHeader.close();
+        }
+        if (wavInfo.size < 44 || wavMagic.toString('ascii', 0, 4) !== 'RIFF'
+          || wavMagic.toString('ascii', 8, 12) !== 'WAVE') {
+          throw new AppError(502, 'INVALID_SYNTHESIS_OUTPUT', 'Piper did not produce a valid WAV audio file.');
+        }
+
+        const rhubarbStarted = performance.now();
+        const rhubarbController = new AbortController();
+        rhubarbAbortListener = () => rhubarbController.abort();
+        if (signal?.aborted) rhubarbController.abort();
+        else signal?.addEventListener('abort', rhubarbAbortListener, { once: true });
+        const runRhubarb = async () => {
+          try {
+            const args = [
+              '-f', 'json',
+              '-d', dialogPath,
+              '--extendedShapes', 'GHX',
+              '-o', cuesPath
+            ];
+            if (languageCode !== 'en') args.push('--recognizer', 'phonetic');
+            args.push(wavPath);
+            await runCommand(rhubarbExecutable, args, {
+              timeoutMs: 60000,
+              errorCode: 'LIP_SYNC_FAILED',
+              label: 'Rhubarb lip sync',
+              signal: rhubarbController.signal,
+              waitForCloseOnAbort: true
+            });
+            if (timingRequestId) {
+              console.info(`[ask-omi-timing] request=${timingRequestId} Rhubarb done sentence=${sentenceNumber} duration=${Math.round(performance.now() - rhubarbStarted)}ms`);
+            }
+            const result = JSON.parse(await fs.readFile(cuesPath, 'utf8'));
+            const mouthCues = Array.isArray(result.mouthCues)
+              ? result.mouthCues.filter((cue) => Number.isFinite(cue.start)
+                && Number.isFinite(cue.end)
+                && typeof cue.value === 'string'
+                && /^[A-HX]$/u.test(cue.value))
+                .map(({ start, end, value }) => ({ start, end, value }))
+              : [];
+            if (!mouthCues.length) {
+              console.warn('[lip-sync] Rhubarb returned no valid mouth cues; the client will use audio levels.');
+            }
+            return mouthCues;
+          } catch (error) {
+            if (error.name === 'AbortError') return [];
+            console.warn(`[lip-sync] Rhubarb failed; using audio-level animation: ${error.message}`);
+            return [];
+          }
+        };
+        const rhubarbPromise = runRhubarb();
+        let rhubarbTimer;
+        const rhubarbResult = await Promise.race([
+          rhubarbPromise.then((mouthCues) => ({ completed: true, mouthCues })),
+          new Promise((resolve) => {
+            rhubarbTimer = setTimeout(() => resolve({ completed: false, mouthCues: [] }), 1500);
+          })
+        ]);
+        clearTimeout(rhubarbTimer);
+
+        await fs.mkdir(lipSyncAudioDir, { recursive: true });
+        if (rhubarbResult.completed) {
+          await fs.rename(wavPath, audioPath);
+        } else {
+          rhubarbController.abort();
+          await fs.copyFile(wavPath, audioPath);
+          deferWorkingCleanup = true;
+          if (timingRequestId) {
+            console.info(`[ask-omi-timing] request=${timingRequestId} Rhubarb exceeded 1500ms; starting sentence=${sentenceNumber} with audio-level mouth animation`);
+          }
+          void rhubarbPromise.then(
+            () => fs.rm(workingDirectory, { recursive: true, force: true }),
+            (error) => {
+              console.warn(`[lip-sync-cleanup] ${error.message}`);
+              return fs.rm(workingDirectory, { recursive: true, force: true });
+            }
+          ).catch((error) => {
+            console.warn(`[lip-sync-cleanup] ${error.message}`);
+          });
+        }
+        lipSyncFiles.set(filename, { ownerId, createdAt: Date.now() });
+        return {
+          audioUrl: `/api/interviewer/audio/${filename}`,
+          mouthCues: rhubarbResult.mouthCues
+        };
+      } finally {
+        if (rhubarbAbortListener) signal?.removeEventListener('abort', rhubarbAbortListener);
+        if (!deferWorkingCleanup) await fs.rm(workingDirectory, { recursive: true, force: true });
+      }
+    },
+
+    getLipSyncAudio(filename, ownerId) {
+      if (!/^[\da-f-]{36}\.wav$/iu.test(filename)) return null;
+      const file = lipSyncFiles.get(filename);
+      if (!file || file.ownerId !== ownerId || Date.now() - file.createdAt > lipSyncRetentionMs) return null;
+      return path.join(lipSyncAudioDir, filename);
     }
   };
 }

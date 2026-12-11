@@ -15,7 +15,7 @@ const MOTIVATION_VIDEO_SRC = '/home-motivation.mp4';
 export default function HomePage() {
   const { t } = useTranslation();
   const [videoFailed, setVideoFailed] = useState(false);
-  const { isAuthenticated, isGuest, user, continueAsGuest } = useAuth();
+  const { isAuthenticated, isGuest, continueAsGuest, logout } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
   const openInterviewer = useAIInterviewerLauncher();
@@ -47,8 +47,17 @@ export default function HomePage() {
     { icon: Sun, text: t('home.affirmationToday') },
   ];
 
-  const enterGuestMode = () => {
+  // A signed-in user who picks one of these actions is switching accounts, so they are signed out first.
+  const leaveAccountThenGo = (route) => async (event) => {
+    if (!isAuthenticated) return;
+    event.preventDefault();
+    await logout();
+    navigate(route, { replace: true });
+  };
+
+  const enterGuestMode = async () => {
     try {
+      if (isAuthenticated) await logout();
       continueAsGuest();
       toast.success(t('guest.ready'));
       navigate(ROUTES.DASHBOARD);
@@ -99,20 +108,15 @@ export default function HomePage() {
               </ul>
             </section>
             <div className="omi-ink-actions mt-8 flex flex-wrap items-center gap-3">
-              {isAuthenticated ? (
-                <p className="home-page__welcome text-sm font-medium text-primary">{t('home.welcome')}, {user.name}.</p>
-              ) : (
-                <>
-                  <Link to={ROUTES.REGISTER} className="inline-flex min-h-touch items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950">
-                    {t('home.primaryAction')} <ArrowRight aria-hidden="true" className="h-4 w-4" />
-                  </Link>
-                  <Link to={ROUTES.LOGIN} className="home-page__light-link inline-flex min-h-touch items-center rounded-lg border border-slate-300 bg-white/70 px-5 text-sm font-semibold text-slate-800 transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-slate-600 dark:bg-slate-900/60 dark:text-slate-100 dark:hover:bg-slate-900">
-                    {t('home.secondaryAction')}
-                  </Link>
-                  {isGuest
-                    ? <Link to={ROUTES.DASHBOARD} className="home-page__light-link inline-flex min-h-touch items-center rounded-lg px-4 text-sm font-semibold text-primary hover:bg-primary/10">{t('layout.dashboard')}</Link>
-                    : <Button variant="ghost" onClick={enterGuestMode}>{t('home.guestAction')}</Button>}
-                </>
+              <Link to={ROUTES.REGISTER} onClick={leaveAccountThenGo(ROUTES.REGISTER)} className="inline-flex min-h-touch items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950">
+                {t('home.primaryAction')} <ArrowRight aria-hidden="true" className="h-4 w-4" />
+              </Link>
+              <Link to={ROUTES.LOGIN} onClick={leaveAccountThenGo(ROUTES.LOGIN)} className="home-page__light-link inline-flex min-h-touch items-center rounded-lg border border-slate-300 bg-white/70 px-5 text-sm font-semibold text-slate-800 transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-slate-600 dark:bg-slate-900/60 dark:text-slate-100 dark:hover:bg-slate-900">
+                {t('home.secondaryAction')}
+              </Link>
+              {!isGuest && <Button variant="ghost" onClick={() => { void enterGuestMode(); }}>{t('home.guestAction')}</Button>}
+              {isGuest && (
+                <Link to={ROUTES.DASHBOARD} className="home-page__light-link inline-flex min-h-touch items-center rounded-lg px-4 text-sm font-semibold text-primary hover:bg-primary/10">{t('layout.dashboard')}</Link>
               )}
             </div>
           </div>

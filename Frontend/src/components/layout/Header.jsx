@@ -60,7 +60,7 @@ export function Header({
         >
           <SidebarToggle aria-hidden="true" className="h-5 w-5" />
         </Button>
-        <span className="truncate font-semibold lg:hidden">{t('app.name')}</span>
+        <img src="/omi-logo.png" alt={t('app.name')} className="h-12 w-[72px] object-contain lg:hidden" />
         <span className="hidden items-center gap-2 text-sm text-muted dark:text-muted-dark sm:inline-flex">
           <span className={`h-2 w-2 rounded-full ${isOnline && isServerReachable ? 'bg-success' : 'bg-warning'}`} />
           <span className="truncate">{statusLabel}</span>

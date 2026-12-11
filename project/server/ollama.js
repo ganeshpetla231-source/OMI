@@ -42,10 +42,8 @@ function createAnswerFilter(onToken) {
           mode = 'answer';
           continue;
         }
-        // No marker yet. Hold back only while the reply could still be opening a <think> or </think>
-        // block; once it plainly starts with answer text, stream it immediately. Waiting for a marker
-        // that never comes held back the whole reply, so the interviewer looked silent until the model
-        // had finished generating, and its first-word timer then switched to the fallback model.
+        // Hold back only while the reply could still be opening a reasoning block; otherwise stream
+        // answer text immediately instead of waiting for a marker that may never arrive.
         const start = pending.trimStart();
         if (!start || THINK_OPEN.startsWith(start) || THINK_CLOSE.startsWith(start)) return;
         mode = 'answer';
@@ -207,13 +205,17 @@ export function createOllamaClient({
     return languageModels?.[language] || chatModel;
   }
 
-  function languagePrompt(messages, language, retry = false) {
+  function languagePrompt(messages, language, retry = false, strictTelugu = false) {
     if (!['te', 'hi'].includes(language)) return messages;
     const instruction = language === 'te'
-      ? 'Reply only in Telugu using Telugu script. Never write Telugu with Latin letters. Keep replies short and simple; common technical terms may remain in English.'
+      ? strictTelugu
+        ? 'Reply only in Telugu script. Convert every English technical term and acronym into Telugu script. Do not use English words or Romanized Telugu. For example, write React as రియాక్ట్, JavaScript as జావాస్క్రిప్ట్, API as ఏపీఐ, REST API as రెస్ట్ ఏపీఐ, and UI as యూఐ.'
+        : 'Reply only in Telugu using Telugu script. Never write Telugu with Latin letters. Keep replies short and simple; common technical terms may remain in English.'
       : 'Reply only in Hindi using Devanagari script. Never write Hindi with Latin letters. Keep replies short and simple; common technical terms may remain in English.';
     const retryInstruction = retry
-      ? '\nYour previous answer did not satisfy the required native script. Rewrite the entire response in the required script. Do not output ???.'
+      ? strictTelugu
+        ? '\nYour previous draft failed language validation (less than 60% Telugu letters or Latin text was present). Answer the original question again from scratch. The reply must contain zero ASCII letters. Write React as రియాక్ట్, JavaScript as జావాస్క్రిప్ట్, API as ఏపీఐ, REST API as రెస్ట్ ఏపీఐ, and UI as యూజర్ ఇంటర్‌ఫేస్. Do not copy Latin-script text. మీ గత జవాబులో తెలుగు అక్షరాల వాటా 60% కంటే తక్కువగా ఉంది లేదా లాటిన్ అక్షరాలు ఉన్నాయి. అసలు ప్రశ్నకు మొదటి నుంచి పూర్తిగా తెలుగు లిపిలోనే జవాబివ్వండి.'
+        : '\nYour previous answer did not satisfy the required native script. Rewrite the entire response in the required script. Do not output ???.'
       : '';
     const systemIndex = messages.findIndex((message) => message.role === 'system');
     if (systemIndex < 0) return [{ role: 'system', content: `${instruction}${retryInstruction}` }, ...messages];
@@ -223,14 +225,34 @@ export function createOllamaClient({
   }
 
   function validLanguageResponse(content, language) {
-    if (language === 'te') return /[\u0c00-\u0c7f]/u.test(content) && !/\?{3,}/u.test(content);
-    if (language === 'hi') return /[\u0900-\u097f]/u.test(content) && !/\?{3,}/u.test(content);
+    const nativeScript = language === 'te'
+      ? /[\u0c00-\u0c7f]/gu
+      : language === 'hi'
+        ? /[\u0900-\u097f]/gu
+        : null;
+    if (nativeScript) {
+      const nativeLetters = (content.match(nativeScript) || []).length;
+      const allLetters = (content.match(/\p{L}/gu) || []).length;
+      return nativeLetters > 0
+        && nativeLetters >= allLetters * 0.5
+        && !/\?{3,}/u.test(content);
+    }
     return true;
   }
 
+  function validTeluguResponse(content) {
+    const allLetters = (content.match(/\p{L}/gu) || []).length;
+    const teluguLetters = (content.match(/[\u0c00-\u0c7f]/gu) || [])
+      .filter((letter) => /\p{L}/u.test(letter)).length;
+    return allLetters > 0
+      && teluguLetters >= allLetters * 0.6
+      && !/[A-Za-z]/u.test(content)
+      && !/\?{3,}/u.test(content);
+  }
+
   function fallbackMessage(language) {
-    if (language === 'te') return 'తెలుగు మోడల్ అందుబాటులో లేదు; English మోడల్‌తో కొనసాగిస్తున్నాం.';
-    if (language === 'hi') return 'हिन्दी मॉडल उपलब्ध नहीं है; English मॉडल से जारी रख रहे हैं।';
+    if (language === 'te') return 'తెలుగు మోడల్ అందుబాటులో లేదు; తెలుగు సమాధానం కోసం మరో స్థానిక మోడల్‌ను ఉపయోగిస్తున్నాం.';
+    if (language === 'hi') return 'हिन्दी मॉडल उपलब्ध नहीं है; हिन्दी में उत्तर देने के लिए दूसरा स्थानीय मॉडल इस्तेमाल कर रहे हैं।';
     return 'The selected local model is unavailable; continuing with the English model.';
   }
 
@@ -275,14 +297,6 @@ export function createOllamaClient({
       if (unrelatedModels.length) {
         throw new AppError(409, 'MODEL_MEMORY_BUSY', 'Another Ollama model is using memory. Close it and retry this local response.');
       }
-      const competingModels = modelName === embeddingModel
-        ? []
-        : running.filter((name) => (
-          !sameModelName(name, embeddingModel)
-          && !sameModelName(name, modelName)
-          && [...chatModels].some((managedModel) => sameModelName(name, managedModel))
-        ));
-      await unloadModels(competingModels);
       return await operation();
     } finally {
       releaseOperation();
@@ -390,6 +404,11 @@ export function createOllamaClient({
     }
   }
 
+  async function isModelRunning(modelName) {
+    const running = await runningModelNames();
+    return running.some((name) => sameModelName(name, modelName));
+  }
+
   async function embed(texts, { ownerId = 'system' } = {}) {
     const results = new Array(texts.length);
     const missing = [];
@@ -446,7 +465,8 @@ export function createOllamaClient({
     enforceLanguage = true,
     fallbackModel = languageModels?.en || chatModel,
     onFallback,
-    signal
+    signal,
+    keepAlive = '30m'
   } = {}) {
     const selectedModel = model || modelForLanguage(language);
     const callModel = async (targetModel, requestMessages) => withExclusiveModel(targetModel, async () => {
@@ -455,7 +475,7 @@ export function createOllamaClient({
         messages: requestMessages,
         stream: false,
         think,
-        keep_alive: '30m',
+        keep_alive: keepAlive,
         ...(format ? { format } : {}),
         ...(options ? { options } : {})
       }, { signal });
@@ -492,7 +512,15 @@ export function createOllamaClient({
       throw new AppError(502, 'INVALID_LANGUAGE_RESPONSE', 'The local model did not return a valid response in the requested script.');
     }
     await onFallback?.(fallbackMessage(language));
-    return callModel(fallbackModel, messages);
+    const fallbackResponse = await callModel(fallbackModel, languagePrompt(messages, language));
+    if (validLanguageResponse(fallbackResponse, language)) return fallbackResponse;
+    const fallbackRetry = await callModel(fallbackModel, languagePrompt([
+      ...messages,
+      { role: 'assistant', content: fallbackResponse },
+      { role: 'user', content: 'Rewrite your complete answer in the required native script only.' }
+    ], language, true));
+    if (validLanguageResponse(fallbackRetry, language)) return fallbackRetry;
+    throw new AppError(502, 'INVALID_LANGUAGE_RESPONSE', 'The local model did not return a valid response in the requested script.');
   }
 
   async function streamChat(messages, onToken, {
@@ -500,15 +528,30 @@ export function createOllamaClient({
     keepAlive = '30m',
     model,
     language = 'en',
+    strictTelugu = false,
     fallbackModel = languageModels?.en || chatModel,
     onFallback,
+    allowFallback = true,
     signal,
     format,
-    jsonField
+    jsonField,
+    timingRequestId,
+    timingStartedAt
   } = {}) {
     const selectedModel = model || modelForLanguage(language);
-    async function streamOnce(targetModel, requestMessages, tokenHandler, emitLive = false) {
+    const strictLanguage = ['te', 'hi'].includes(language);
+    const isValidFirstSentence = (sentence) => language === 'te' && strictTelugu
+      ? validTeluguResponse(sentence)
+      : validLanguageResponse(sentence, language);
+    let firstGeneratedTokenLogged = false;
+    let firstGeneratedSentenceLogged = false;
+    let generatedSentenceBuffer = '';
+    async function streamOnce(targetModel, requestMessages, tokenHandler, validateLanguage = false) {
       return withExclusiveModel(targetModel, async () => {
+        const attemptController = new AbortController();
+        const requestSignal = signal
+          ? AbortSignal.any([signal, attemptController.signal])
+          : attemptController.signal;
         const response = await request('/api/chat', {
           model: targetModel,
           messages: requestMessages,
@@ -517,15 +560,48 @@ export function createOllamaClient({
           keep_alive: keepAlive,
           options,
           ...(format ? { format } : {})
-        }, { signal });
+        }, { signal: requestSignal });
         if (!response.body) {
           throw new AppError(502, 'OLLAMA_BAD_RESPONSE', 'Ollama did not provide a response stream.');
         }
 
         const captured = [];
+        let firstSentenceBuffer = '';
+        let languageMismatch = false;
+        let languageValidated = !validateLanguage;
+        let timings = null;
         const captureToken = (token) => {
+          if (languageMismatch) return;
           captured.push(token);
-          if (emitLive) tokenHandler(token);
+          if (token && timingRequestId && Number.isFinite(timingStartedAt)) {
+            if (!firstGeneratedTokenLogged) {
+              firstGeneratedTokenLogged = true;
+              console.info(`[ask-omi-timing] request=${timingRequestId} first token generated +${Math.round(performance.now() - timingStartedAt)}ms model=${targetModel}`);
+            }
+            if (!firstGeneratedSentenceLogged) {
+              generatedSentenceBuffer += token;
+              if (/[.!?।！？](?=\s|$)|\r?\n/u.test(generatedSentenceBuffer)) {
+                firstGeneratedSentenceLogged = true;
+                console.info(`[ask-omi-timing] request=${timingRequestId} first complete sentence generated +${Math.round(performance.now() - timingStartedAt)}ms model=${targetModel}`);
+              }
+            }
+          }
+          if (!languageValidated) {
+            firstSentenceBuffer += token;
+            const boundary = /[.!?।！？](?=\s|$)|\r?\n/u.exec(firstSentenceBuffer);
+            if (!boundary) return;
+            const firstSentence = firstSentenceBuffer.slice(0, boundary.index + boundary[0].length);
+            if (!isValidFirstSentence(firstSentence)) {
+              languageMismatch = true;
+              attemptController.abort();
+              return;
+            }
+            languageValidated = true;
+            tokenHandler(firstSentenceBuffer);
+            firstSentenceBuffer = '';
+            return;
+          }
+          tokenHandler(token);
         };
         const filter = jsonField
           ? createJsonStringFilter(jsonField, captureToken)
@@ -533,7 +609,6 @@ export function createOllamaClient({
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let pending = '';
-        let timings = null;
         let truncated = false;
         function consume(event) {
           const token = event.message?.content || '';
@@ -550,66 +625,87 @@ export function createOllamaClient({
             };
           }
         }
-        while (true) {
-          const { done, value } = await reader.read();
-          pending += decoder.decode(value || new Uint8Array(), { stream: !done });
-          const lines = pending.split('\n');
-          pending = lines.pop() || '';
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            consume(JSON.parse(line));
+        try {
+          while (!languageMismatch) {
+            const { done, value } = await reader.read();
+            pending += decoder.decode(value || new Uint8Array(), { stream: !done });
+            const lines = pending.split('\n');
+            pending = lines.pop() || '';
+            for (const line of lines) {
+              if (!line.trim()) continue;
+              consume(JSON.parse(line));
+              if (languageMismatch) break;
+            }
+            if (done || languageMismatch) break;
           }
-          if (done) break;
+        } catch (error) {
+          if (!languageMismatch || signal?.aborted) throw error;
+        }
+        if (languageMismatch) {
+          if (signal?.aborted) {
+            const error = new Error('The local response was cancelled.');
+            error.name = 'AbortError';
+            throw error;
+          }
+          try {
+            await reader.cancel();
+          } catch (error) {
+            if (!attemptController.signal.aborted) throw error;
+          }
+          return { timings, content: captured.join(''), languageMismatch: true };
         }
         if (pending.trim()) consume(JSON.parse(pending));
         filter.finish({ truncated });
+        if (validateLanguage && !languageValidated) {
+          if (!isValidFirstSentence(firstSentenceBuffer)) {
+            return { timings, content: captured.join(''), languageMismatch: true };
+          }
+          languageValidated = true;
+          if (firstSentenceBuffer) tokenHandler(firstSentenceBuffer);
+        }
         const content = captured.join('');
-        return { timings, content };
+        return { timings, content, languageMismatch: false };
       });
     }
 
-    const strictLanguage = ['te', 'hi'].includes(language);
-    const emitImmediately = !strictLanguage;
-    try {
-      let result = await streamOnce(
-        selectedModel,
-        languagePrompt(messages, language),
+    async function streamValidated(targetModel) {
+      const initialResult = await streamOnce(
+        targetModel,
+        languagePrompt(messages, language, false, strictTelugu),
         onToken,
-        emitImmediately
+        strictLanguage
       );
-      if (!strictLanguage) return result.timings;
-      if (validLanguageResponse(result.content, language)) {
-        onToken(result.content);
-        return result.timings;
-      }
+      if (!initialResult.languageMismatch) return initialResult;
 
-      result = await streamOnce(
-        selectedModel,
+      console.info(`[ai-interviewer-language] request=${timingRequestId || 'unknown'} first ${language} sentence failed script validation; retrying once before emitting text or speech.`);
+      const retryInstruction = language === 'te'
+        ? 'మొదటి వాక్యాన్ని తెలుగు లిపిలో మాత్రమే రాసి, అసలు ప్రశ్నకు చిన్నగా జవాబివ్వండి.'
+        : 'पहला वाक्य केवल देवनागरी लिपि में लिखें और मूल प्रश्न का संक्षिप्त उत्तर दें।';
+      const retryResult = await streamOnce(
+        targetModel,
         languagePrompt([
           ...messages,
-          { role: 'assistant', content: result.content },
-          { role: 'user', content: 'Rewrite your complete answer in the required native script only.' }
-        ], language, true),
-        () => {},
-        false
+          { role: 'user', content: retryInstruction }
+        ], language, true, strictTelugu),
+        onToken,
+        strictLanguage
       );
-      if (validLanguageResponse(result.content, language)) {
-        onToken(result.content);
-        return result.timings;
-      }
-    } catch (error) {
-      if (signal?.aborted || selectedModel === fallbackModel) throw error;
+      if (!retryResult.languageMismatch) return retryResult;
+      throw new AppError(502, 'INVALID_LANGUAGE_RESPONSE', `The local model did not begin with a valid ${language === 'te' ? 'Telugu' : 'Hindi'}-script sentence after one retry.`);
     }
 
-    if (selectedModel === fallbackModel) {
-      throw new AppError(502, 'INVALID_LANGUAGE_RESPONSE', 'The local model did not return a valid response in the requested script.');
+    try {
+      return (await streamValidated(selectedModel)).timings;
+    } catch (error) {
+      if (!allowFallback || signal?.aborted || selectedModel === fallbackModel || error.code === 'INVALID_LANGUAGE_RESPONSE') {
+        throw error;
+      }
+      await onFallback?.(fallbackMessage(language));
+      return (await streamValidated(fallbackModel)).timings;
     }
-    await onFallback?.(fallbackMessage(language));
-    const fallbackResult = await streamOnce(fallbackModel, messages, onToken, true);
-    return fallbackResult.timings;
   }
 
-  return { listModels, unloadModels, requireModel, embed, chat, streamChat, chatModel, embeddingModel };
+  return { listModels, unloadModels, requireModel, isModelRunning, embed, chat, streamChat, chatModel, embeddingModel };
 }
 
 export const ollama = createOllamaClient();

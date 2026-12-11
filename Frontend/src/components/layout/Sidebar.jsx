@@ -119,17 +119,11 @@ export function Sidebar({
         compact ? 'justify-center' : 'gap-3 px-2'
       }`}
     >
-      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-primary-light to-white text-primary shadow-[4px_4px_10px_var(--app-shadow),-4px_-4px_10px_var(--app-highlight)] dark:from-indigo-950 dark:to-slate-800">
-        <Mic aria-hidden="true" className="h-5 w-5" strokeWidth={2} />
-      </span>
-      {!compact && (
-        <span className="min-w-0">
-          <span className="block text-lg font-bold leading-tight">{t('app.name')}</span>
-          <span className="block truncate text-[11px] font-medium text-muted dark:text-muted-dark">
-            {t('layout.brandSubtitle')}
-          </span>
-        </span>
-      )}
+      <img
+        src="/omi-logo.png"
+        alt=""
+        className={`shrink-0 object-contain ${compact ? 'h-9 w-[54px]' : 'h-14 w-[84px]'}`}
+      />
     </Link>
   );
 

@@ -172,12 +172,8 @@ export function AuthProvider({ children }) {
     if (logoutError) {
     toast.error(t('auth.logoutFailed'));
     }
-    // A guest never signed in, so leaving guest mode returns to the home page, not the sign-in form.
-    if (isGuest) {
-      navigate(ROUTES.HOME, { replace: true, state: { skipIntro: true } });
-    } else {
-      navigate(ROUTES.LOGIN, { replace: true });
-    }
+    // Signing out (or leaving guest mode) returns to the home page, without replaying the intro.
+    navigate(ROUTES.HOME, { replace: true, state: { skipIntro: true } });
   }, [isGuest, navigate, t, toast]);
 
   const continueAsGuest = useCallback(() => {

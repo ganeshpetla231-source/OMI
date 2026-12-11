@@ -72,6 +72,9 @@ describe('AppLayout navigation', () => {
   it('shows the requested destinations and the current dashboard state', () => {
     renderLayout();
 
+    expect(screen.getByRole('link', { name: 'OMI — Offline Mock Interview' }).querySelector('img')).toHaveAttribute('src', '/omi-logo.png');
+    expect(screen.getByRole('img', { name: 'OMI' })).toHaveAttribute('src', '/omi-logo.png');
+
     for (const label of [
       'Dashboard',
       'Start mock interview',

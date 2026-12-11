@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { AIInterviewer } from './AIInterviewer';
+import { synthesizeInterviewerSpeech } from '../../services/api/interviewerApi';
 
 const mocks = vi.hoisted(() => {
   const sendMessage = vi.fn();
@@ -24,6 +25,7 @@ const mocks = vi.hoisted(() => {
     status: '',
     timings: null,
     notices: [],
+    applicationLanguage: 'English',
     setMode: vi.fn(),
     setSkill: vi.fn(),
     setRole: vi.fn(),
@@ -56,6 +58,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('../../context/LanguageContext', () => ({
   useTranslation: () => ({
+    language: mocks.applicationLanguage,
     t: (key) => ({
       'aiInterviewer.open': 'Ask OMI AI',
       'aiInterviewer.mode': 'Mode',
@@ -92,17 +95,13 @@ vi.mock('../../context/AIInterviewerContext', () => ({
 }));
 vi.mock('../../hooks/useInterviewer', () => ({ useInterviewer: () => mocks.interviewer }));
 vi.mock('../../hooks/useSpeechRecognition', () => ({ useSpeechRecognition: mocks.useSpeechRecognition }));
-vi.mock('../../hooks/useSpeechSynthesis', () => ({
-  useSpeechSynthesis: () => ({
-    voiceAvailable: false,
-    speaking: false,
-    preparing: false,
-    audioLevel: 0,
-    amplitudeAvailable: false,
-    errorMessage: '',
-    speak: vi.fn(async () => true),
-    cancel: vi.fn(),
-  }),
+vi.mock('../../services/api/interviewerApi', () => ({
+  synthesizeInterviewerSpeech: vi.fn(async (text) => ({
+    text,
+    audioUrl: '/api/interviewer/audio/00000000-0000-0000-0000-000000000000.wav',
+    mouthCues: [],
+  })),
+  fetchInterviewerAudio: vi.fn(async () => new Blob()),
 }));
 vi.mock('../../services/localDocumentsApi', () => ({
   listLocalDocuments: mocks.listLocalDocuments,
@@ -114,10 +113,6 @@ function renderInterviewer() {
 }
 
 async function loadStage(container) {
-  const videos = container.querySelectorAll('video[src="/omi-character/character.mp4"]');
-  await act(async () => {
-    videos.forEach((video) => fireEvent.loadedData(video));
-  });
   await waitFor(() => expect(container.querySelector('.avik-wave')).toBeInTheDocument());
 }
 
@@ -127,9 +122,11 @@ describe('AIInterviewer stage selections', () => {
     mocks.panelOpen = true;
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
     mocks.interviewer.messages = [];
     mocks.interviewer.session = null;
     mocks.interviewer.sending = false;
+    mocks.applicationLanguage = 'English';
     mocks.interviewer.skill = '';
     mocks.interviewer.role = 'All roles';
     mocks.interviewer.language = 'English';
@@ -150,17 +147,17 @@ describe('AIInterviewer stage selections', () => {
     expect(launcher.querySelector('img')).toHaveAttribute('src', '/omi-ai-avatar.png');
   });
 
-  it('shows the OMI character video inside the panel', () => {
+  it('shows the OMI character with the idle mouth sprite inside the panel', () => {
     const { container } = renderInterviewer();
 
-    const videos = container.querySelectorAll('video[src="/omi-character/character.mp4"]');
-    expect(videos).toHaveLength(1);
-    expect(videos[0]).toHaveAttribute('poster', '/omi-character/character.jpg');
-    expect(container.querySelectorAll('video[src^="/avik/"]')).toHaveLength(0);
+    expect(container.querySelector('img.omi-avatar-base')).toHaveAttribute('src', '/avatar/head.png');
+    expect(container.querySelector('img.omi-avatar-mouth')).toHaveAttribute('src', '/avatar/mouth_X.png');
+    expect(container.querySelectorAll('video[src="/omi-character/character.mp4"]')).toHaveLength(0);
     expect(document.querySelector('.omi-minion__image')).toBeNull();
   });
 
   afterEach(() => {
+    cleanup();
     vi.restoreAllMocks();
   });
 
@@ -174,6 +171,36 @@ describe('AIInterviewer stage selections', () => {
       language: 'te-IN',
       prompt: expect.stringContaining('array methods'),
     }));
+  });
+
+  it.each([
+    ['English', 'en'],
+    ['Telugu', 'te'],
+    ['Hindi', 'hi'],
+  ])('uses the Piper language code for %s playback', async (language, piperLanguage) => {
+    mocks.interviewer.language = language;
+    mocks.interviewer.messages = [{ id: 'answer', role: 'assistant', content: 'A spoken answer.' }];
+    const { container } = renderInterviewer();
+    await loadStage(container);
+    await waitFor(() => expect(synthesizeInterviewerSpeech).toHaveBeenCalled());
+    synthesizeInterviewerSpeech.mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: 'aiInterviewer.play' }));
+
+    await waitFor(() => {
+      expect(synthesizeInterviewerSpeech).toHaveBeenCalledWith('A spoken answer.', piperLanguage);
+    });
+  });
+
+  it('does not replace the interviewer language with the app-wide language', () => {
+    mocks.applicationLanguage = 'Telugu';
+    const rendered = renderInterviewer();
+    mocks.interviewer.setLanguage.mockClear();
+    mocks.interviewer.language = 'Hindi';
+
+    rendered.rerender(<MemoryRouter><AIInterviewer /></MemoryRouter>);
+
+    expect(mocks.interviewer.setLanguage).not.toHaveBeenCalledWith('Telugu');
   });
 
   it('keeps the selected mode when describing it through the local interviewer stream', async () => {

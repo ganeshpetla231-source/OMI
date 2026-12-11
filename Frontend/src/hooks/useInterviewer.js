@@ -9,6 +9,20 @@ import {
 
 const MODES = ['interview', 'teach', 'friendly', 'ask', 'doubt'];
 const DIFFICULTIES = ['easy', 'medium', 'hard'];
+const LANGUAGES = ['English', 'Telugu', 'Hindi'];
+const LANGUAGE_PREFERENCE_KEY = 'omi_ai_interviewer_language';
+const LANGUAGE_NAMES = { en: 'English', te: 'Telugu', hi: 'Hindi' };
+const LANGUAGE_CODES = { English: 'en', Telugu: 'te', Hindi: 'hi' };
+
+function languageName(value) {
+  return LANGUAGES.includes(value) ? value : LANGUAGE_NAMES[value] || 'English';
+}
+
+function savedLanguagePreference() {
+  if (typeof localStorage === 'undefined') return null;
+  const saved = localStorage.getItem(LANGUAGE_PREFERENCE_KEY);
+  return LANGUAGES.includes(saved) ? saved : null;
+}
 
 function newId() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -119,15 +133,16 @@ export function useInterviewer() {
     ]).then(([sessions, savedModel]) => {
       if (!active) return;
       const current = sessions.find((item) => item.status === 'active' || item.status === 'paused') || null;
+      const selectedLanguage = languageName(savedLanguagePreference() || current?.language || 'English');
       if (current) {
         sessionRef.current = current;
         setSession(current);
         setModeState(MODES.includes(current.mode) ? current.mode : 'interview');
         setSkillState(current.skill || '');
         setRoleState(current.role || 'All roles');
-        setLanguageState(current.language || 'English');
+        setLanguageState(selectedLanguage);
         setDifficultyState(DIFFICULTIES.includes(current.difficulty) ? current.difficulty : 'medium');
-      }
+      } else setLanguageState(selectedLanguage);
       if (savedModel) setModelState(savedModel);
     }).catch((loadError) => {
       if (active) setError(loadError);
@@ -214,7 +229,13 @@ export function useInterviewer() {
   }, [commitSession]);
 
   const setLanguage = useCallback((value) => {
+    if (!LANGUAGES.includes(value)) return;
     setLanguageState(value);
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(LANGUAGE_PREFERENCE_KEY, value);
+    } catch (saveError) {
+      setError(saveError);
+    }
     const current = sessionRef.current;
     if (current) void commitSession({ ...current, language: value, updatedAt: new Date().toISOString() }).catch(setError);
   }, [commitSession]);
@@ -263,21 +284,35 @@ export function useInterviewer() {
     }
   }, [commitSession]);
 
-  const sendMessage = useCallback(async (rawText, context = {}, { onSentence, settings = {}, hidden = false } = {}) => {
+  const sendMessage = useCallback(async (rawText, context = {}, {
+    onSentence,
+    onSpeech,
+    onSpeechError,
+    speechEnabled = true,
+    settings = {},
+    hidden = false
+  } = {}) => {
     const message = String(rawText || '').trim();
     if (!message || sending) return;
+    const timingRequestId = newId();
+    const timingStarted = performance.now();
+    const timingStartedAt = Date.now();
+    let firstVisibleTokenLogged = false;
+    let firstSentenceLogged = false;
     const requestMode = MODES.includes(settings.mode) ? settings.mode : mode;
     const requestSkill = typeof settings.skill === 'string' ? settings.skill : skill;
     const requestRole = typeof settings.role === 'string' ? settings.role : role;
     const requestDifficulty = DIFFICULTIES.includes(settings.difficulty) ? settings.difficulty : difficulty;
-    const requestLanguage = ['English', 'Telugu', 'Hindi'].includes(settings.language) ? settings.language : language;
+    const requestLanguageName = languageName(settings.language || language);
+    const requestLanguage = LANGUAGE_CODES[requestLanguageName];
+    console.info(`[ask-omi-timing] request=${timingRequestId} request sent language=${requestLanguage}`);
     setError(null);
     setTimings(null);
     setNotices([]);
     setStatus('Connecting to local Ollama…');
 
     let current = sessionRef.current;
-    if (!current) current = newSession(requestMode, requestDifficulty, model, requestSkill, requestRole, requestLanguage);
+    if (!current) current = newSession(requestMode, requestDifficulty, model, requestSkill, requestRole, requestLanguageName);
     const userMessage = { id: newId(), role: 'user', content: message, createdAt: new Date().toISOString(), ...(hidden ? { hidden: true } : {}) };
     const userMessages = [...current.messages, userMessage];
     current = {
@@ -285,7 +320,7 @@ export function useInterviewer() {
       mode: requestMode,
       skill: requestSkill,
       role: requestRole,
-      language: requestLanguage,
+      language: requestLanguageName,
       difficulty: requestDifficulty,
       model: model || current.model,
       status: 'active',
@@ -306,7 +341,7 @@ export function useInterviewer() {
     controllerRef.current = controller;
     setSending(true);
 
-    const promptHistory = userMessages.slice(0, -1).slice(-4).map(({ role: messageRole, content }) => ({
+    const promptHistory = userMessages.slice(0, -1).slice(-6).map(({ role: messageRole, content }) => ({
       role: messageRole,
       content,
     }));
@@ -314,12 +349,15 @@ export function useInterviewer() {
     try {
       await streamInterviewerChat({
         message,
+        timingRequestId,
+        timingStartedAt,
         mode: requestMode,
         skill: requestSkill,
         role: requestRole,
         difficulty: requestDifficulty,
         language: requestLanguage,
         model,
+        speechEnabled,
         summary: current.summary,
         askedQuestions: current.askedQuestions.slice(-6),
         history: promptHistory,
@@ -346,6 +384,11 @@ export function useInterviewer() {
             setNotices((items) => [...items, data.message]);
           } else if (type === 'token') {
             const tokenText = data.text || '';
+            if (!firstVisibleTokenLogged && tokenText) {
+              firstVisibleTokenLogged = true;
+              setStatus('');
+              console.info(`[ask-omi-timing] request=${timingRequestId} first text visible +${Math.round(performance.now() - timingStarted)}ms`);
+            }
             assistantTextRef.current += tokenText;
             speechBuffer += tokenText;
             let sentenceBoundary = speechBuffer.search(/[.!?।！？](?=\s)/u);
@@ -353,7 +396,13 @@ export function useInterviewer() {
               const end = sentenceBoundary + 1;
               const sentence = speechBuffer.slice(0, end).trim();
               speechBuffer = speechBuffer.slice(end).trimStart();
-              if (sentence) onSentence?.(sentence);
+              if (sentence) {
+                if (!firstSentenceLogged) {
+                  firstSentenceLogged = true;
+                  console.info(`[ask-omi-timing] request=${timingRequestId} first complete sentence visible +${Math.round(performance.now() - timingStarted)}ms`);
+                }
+                onSentence?.(sentence);
+              }
               sentenceBoundary = speechBuffer.search(/[.!?।！？](?=\s)/u);
             }
             const assistantMessage = {
@@ -370,14 +419,26 @@ export function useInterviewer() {
             };
             sessionRef.current = next;
             setSession(next);
+          } else if (type === 'speech') {
+            onSpeech?.(data);
+          } else if (type === 'speechError') {
+            onSpeechError?.(data.message || 'Local speech synthesis failed.');
           } else if (type === 'timings') {
             setTimings(data);
+          } else if (type === 'done') {
+            console.info(`[ask-omi-timing] request=${timingRequestId} stream done +${Math.round(performance.now() - timingStarted)}ms`);
           }
         },
       });
 
       const assistantText = assistantTextRef.current.trim();
-      if (speechBuffer.trim()) onSentence?.(speechBuffer.trim());
+      if (speechBuffer.trim()) {
+        if (!firstSentenceLogged) {
+          firstSentenceLogged = true;
+          console.info(`[ask-omi-timing] request=${timingRequestId} first complete sentence visible +${Math.round(performance.now() - timingStarted)}ms`);
+        }
+        onSentence?.(speechBuffer.trim());
+      }
       speechBuffer = '';
       const score = current.mode === 'interview' ? findScore(assistantText) : null;
       const nextDifficulty = current.mode === 'interview' && !explicitlyRequestsDifficulty(message)
@@ -411,7 +472,13 @@ export function useInterviewer() {
       await commitSession(next);
     } catch (sendError) {
       const partial = assistantTextRef.current.trim();
-      if (speechBuffer.trim()) onSentence?.(speechBuffer.trim());
+      if (speechBuffer.trim()) {
+        if (!firstSentenceLogged) {
+          firstSentenceLogged = true;
+          console.info(`[ask-omi-timing] request=${timingRequestId} first complete sentence visible +${Math.round(performance.now() - timingStarted)}ms`);
+        }
+        onSentence?.(speechBuffer.trim());
+      }
       if (partial) {
         const assistantMessage = {
           id: assistantMessageId,

@@ -37,6 +37,32 @@ test('streamed Qwen reasoning is withheld and only the answer is emitted', async
   assert.equal(tokens.join(''), '\nShort answer.');
 });
 
+test('streamChat can fail on the selected model without trying its fallback', async () => {
+  const requestedModels = [];
+  const fetchImpl = async (url, options = {}) => {
+    if (url.endsWith('/api/ps')) return new Response(JSON.stringify({ models: [] }));
+    if (url.endsWith('/api/tags')) {
+      return new Response(JSON.stringify({ models: [{ name: 'gemma3:4b' }, { name: 'qwen3:4b' }] }));
+    }
+    if (url.endsWith('/api/chat')) {
+      requestedModels.push(JSON.parse(options.body).model);
+      throw new Error('simulated fixed-model failure');
+    }
+    return new Response(JSON.stringify({ done: true }));
+  };
+  const client = createOllamaClient({ baseUrl: 'http://127.0.0.1:11434', fetchImpl, languageModels: testLanguageModels });
+
+  await assert.rejects(
+    client.streamChat([{ role: 'user', content: 'What is React?' }], () => {}, {
+      model: 'gemma3:4b',
+      fallbackModel: 'qwen3:4b',
+      allowFallback: false
+    }),
+    { code: 'OLLAMA_OFFLINE' }
+  );
+  assert.deepEqual(requestedModels, ['gemma3:4b']);
+});
+
 test('an empty leading thinking block is skipped and the answer still streams', async () => {
   const fetchImpl = async (url) => {
     if (url.endsWith('/api/ps')) return new Response(JSON.stringify({ models: [] }));
@@ -145,7 +171,7 @@ test('unloads only requested running models and keeps unrelated Ollama models lo
   });
 });
 
-test('switches chat models without loading two chat models or unloading embeddings', async () => {
+test('keeps configured chat models and embeddings loaded for subsequent requests', async () => {
   const running = new Set(['qwen3:4b', 'nomic-embed-text']);
   const unloaded = [];
   const fetchImpl = async (url, options = {}) => {
@@ -175,8 +201,8 @@ test('switches chat models without loading two chat models or unloading embeddin
 
   await client.chat([{ role: 'user', content: 'Reply.' }], { language: 'te' });
 
-  assert.deepEqual(unloaded, ['qwen3:4b']);
-  assert.deepEqual([...running].sort(), ['gemma3:4b', 'nomic-embed-text']);
+  assert.deepEqual(unloaded, []);
+  assert.deepEqual([...running].sort(), ['gemma3:4b', 'nomic-embed-text', 'qwen3:4b']);
 });
 
 test('structured streaming emits only the decoded answer field', async () => {
@@ -351,7 +377,7 @@ test('retries invalid Telugu output once before returning a native-script answer
   assert.equal(requests.filter(({ model }) => model === 'gemma3:4b').length, 2);
 });
 
-test('missing Telugu model falls back to English and notifies the caller', async () => {
+test('invalid fallback output does not silently change a Telugu reply to English', async () => {
   const requests = [];
   const notices = [];
   const fetchImpl = async (url, options = {}) => {
@@ -367,17 +393,19 @@ test('missing Telugu model falls back to English and notifies the caller', async
   };
   const client = createOllamaClient({ baseUrl: 'http://127.0.0.1:11434', fetchImpl, languageModels: testLanguageModels });
 
-  const result = await client.chat([{ role: 'user', content: 'Explain a project.' }], {
-    language: 'te',
-    onFallback: (notice) => notices.push(notice)
-  });
-
-  assert.equal(result, 'English fallback answer.');
-  assert.deepEqual(requests.map(({ model }) => model), ['qwen3:4b']);
-  assert.match(notices[0], /English మోడల్/u);
+  await assert.rejects(
+    client.chat([{ role: 'user', content: 'Explain a project.' }], {
+      language: 'te',
+      onFallback: (notice) => notices.push(notice)
+    }),
+    { code: 'INVALID_LANGUAGE_RESPONSE' }
+  );
+  assert.deepEqual(requests.map(({ model }) => model), ['qwen3:4b', 'qwen3:4b']);
+  assert.match(requests[0].messages[0].content, /Reply only in Telugu using Telugu script/u);
+  assert.match(notices[0], /మరో స్థానిక మోడల్/u);
 });
 
-test('invalid Telugu output after one retry falls back to English', async () => {
+test('invalid Telugu output falls back to a model that still answers in Telugu', async () => {
   const requests = [];
   const notices = [];
   const fetchImpl = async (url, options = {}) => {
@@ -388,7 +416,7 @@ test('invalid Telugu output after one retry falls back to English', async () => 
     if (url.endsWith('/api/chat')) {
       const body = JSON.parse(options.body);
       requests.push(body);
-      const content = body.model === 'gemma3:4b' ? '???' : 'English fallback answer.';
+      const content = body.model === 'gemma3:4b' ? '???' : 'తెలుగు fallback సమాధానం.';
       return new Response(JSON.stringify({ message: { content } }));
     }
     return new Response(JSON.stringify({ done: true }));
@@ -400,19 +428,49 @@ test('invalid Telugu output after one retry falls back to English', async () => 
     onFallback: (notice) => notices.push(notice)
   });
 
-  assert.equal(result, 'English fallback answer.');
+  assert.equal(result, 'తెలుగు fallback సమాధానం.');
   assert.deepEqual(requests.map(({ model }) => model), ['gemma3:4b', 'gemma3:4b', 'qwen3:4b']);
+  assert.match(requests[2].messages[0].content, /Reply only in Telugu using Telugu script/u);
   assert.equal(notices.length, 1);
+});
+
+test('English-heavy Telugu output is rejected even when it contains a Telugu word', async () => {
+  const contents = [
+    'This answer is in English.',
+    'This English answer only has తెలుగు.',
+    'జావాస్క్రిప్ట్ ప్రామిస్ అనేది అసింక్రోనస్ పనిని నిర్వహించే ఒక మార్గం.'
+  ];
+  const requests = [];
+  let generation = 0;
+  const fetchImpl = async (url, options = {}) => {
+    if (url.endsWith('/api/ps')) return new Response(JSON.stringify({ models: [] }));
+    if (url.endsWith('/api/tags')) {
+      return new Response(JSON.stringify({ models: [{ name: 'gemma3:4b' }, { name: 'qwen3:4b' }] }));
+    }
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    const content = contents[generation];
+    generation += 1;
+    return new Response(JSON.stringify({ message: { content } }));
+  };
+  const client = createOllamaClient({ baseUrl: 'http://127.0.0.1:11434', fetchImpl, languageModels: testLanguageModels });
+
+  const result = await client.chat([{ role: 'user', content: 'Explain a project.' }], { language: 'te' });
+
+  assert.equal(result, contents[2]);
+  assert.deepEqual(requests.map(({ model }) => model), ['gemma3:4b', 'gemma3:4b', 'qwen3:4b']);
 });
 
 test('streamed Telugu output is buffered until native script validation succeeds', async () => {
   let generation = 0;
-  const fetchImpl = async (url) => {
+  let firstAttemptSignal;
+  const fetchImpl = async (url, options = {}) => {
     if (url.endsWith('/api/ps')) return new Response(JSON.stringify({ models: [] }));
     if (url.endsWith('/api/tags')) {
       return new Response(JSON.stringify({ models: [{ name: 'gemma3:4b' }, { name: 'qwen3:4b' }] }));
     }
     generation += 1;
+    if (generation === 1) firstAttemptSignal = options.signal;
     return responseForChunks([
       { message: { content: generation === 1 ? 'English only.' : 'తెలుగు సమాధానం.' }, done: true }
     ]);
@@ -423,5 +481,63 @@ test('streamed Telugu output is buffered until native script validation succeeds
   await client.streamChat([{ role: 'user', content: 'Reply.' }], (token) => tokens.push(token), { language: 'te' });
 
   assert.equal(generation, 2);
+  assert.equal(firstAttemptSignal?.aborted, true);
+  assert.equal(tokens.join(''), 'తెలుగు సమాధానం.');
+});
+
+test('streams a valid native-script first sentence before the model finishes', async () => {
+  const encoder = new TextEncoder();
+  let controller;
+  let resolveFirstSentence;
+  const firstSentence = new Promise((resolve) => { resolveFirstSentence = resolve; });
+  const fetchImpl = async (url) => {
+    if (url.endsWith('/api/ps')) return new Response(JSON.stringify({ models: [] }));
+    if (url.endsWith('/api/tags')) {
+      return new Response(JSON.stringify({ models: [{ name: 'gemma3:4b' }] }));
+    }
+    return new Response(new ReadableStream({
+      start(streamController) {
+        controller = streamController;
+        streamController.enqueue(encoder.encode('{"message":{"content":"తెలుగు సమాధానం."},"done":false}\n'));
+      }
+    }));
+  };
+  const client = createOllamaClient({ baseUrl: 'http://127.0.0.1:11434', fetchImpl, languageModels: testLanguageModels });
+  const tokens = [];
+  const request = client.streamChat([{ role: 'user', content: 'Reply.' }], (token) => {
+    tokens.push(token);
+    resolveFirstSentence();
+  }, { language: 'te' });
+
+  await firstSentence;
+  assert.equal(tokens.join(''), 'తెలుగు సమాధానం.');
+  controller.enqueue(encoder.encode('{"message":{"content":" తరువాతి వాక్యం."},"done":true}\n'));
+  controller.close();
+  await request;
+  assert.equal(tokens.join(''), 'తెలుగు సమాధానం. తరువాతి వాక్యం.');
+});
+
+test('invalid streamed native-language output is retried once before any text is emitted', async () => {
+  let generation = 0;
+  const requests = [];
+  const fetchImpl = async (url, options = {}) => {
+    if (url.endsWith('/api/ps')) return new Response(JSON.stringify({ models: [] }));
+    if (url.endsWith('/api/tags')) {
+      return new Response(JSON.stringify({ models: [{ name: 'gemma3:4b' }, { name: 'qwen3:4b' }] }));
+    }
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    generation += 1;
+    return responseForChunks([
+      { message: { content: generation === 1 ? 'English only.' : 'తెలుగు సమాధానం.' }, done: true }
+    ]);
+  };
+  const client = createOllamaClient({ baseUrl: 'http://127.0.0.1:11434', fetchImpl, languageModels: testLanguageModels });
+  const tokens = [];
+
+  await client.streamChat([{ role: 'user', content: 'Reply.' }], (token) => tokens.push(token), { language: 'te' });
+
+  assert.deepEqual(requests.map(({ model }) => model), ['gemma3:4b', 'gemma3:4b']);
+  assert.match(requests[1].messages.at(-1).content, /మొదటి వాక్యాన్ని తెలుగు లిపిలో మాత్రమే/u);
   assert.equal(tokens.join(''), 'తెలుగు సమాధానం.');
 });

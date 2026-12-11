@@ -47,9 +47,9 @@ export const config = {
   ollamaBaseUrl: ollamaUrl.origin,
   chatModel: process.env.MODEL_EN || process.env.OLLAMA_CHAT_MODEL || 'qwen3:4b',
   languageModels: {
-    en: process.env.MODEL_EN || process.env.OLLAMA_CHAT_MODEL || 'qwen3:4b',
-    te: process.env.MODEL_TE || 'gemma3:4b',
-    hi: process.env.MODEL_HI || 'gemma3:4b'
+    en: process.env.OMI_MODEL_EN || process.env.MODEL_EN || process.env.OLLAMA_CHAT_MODEL || 'gemma3:4b',
+    te: process.env.OMI_MODEL_TE || process.env.OMI_TELUGU_MODEL || process.env.MODEL_TE || 'gemma3:4b',
+    hi: process.env.OMI_MODEL_HI || process.env.MODEL_HI || 'gemma3:4b'
   },
   interviewerModel: process.env.INTERVIEWER_MODEL || process.env.OLLAMA_CHAT_MODEL || 'qwen3:4b',
   interviewerFallbackModel: process.env.INTERVIEWER_FALLBACK_MODEL || 'qwen2.5:3b',
@@ -60,8 +60,11 @@ export const config = {
   whisperExecutable: path.resolve(projectRoot, process.env.WHISPER_EXECUTABLE || 'runtime/whisper/whisper-cli.exe'),
   whisperModel: path.resolve(projectRoot, process.env.WHISPER_MODEL || 'runtime/models/ggml-base.bin'),
   piperExecutable: path.resolve(projectRoot, process.env.PIPER_EXECUTABLE || 'runtime/piper-venv/Scripts/piper.exe'),
-  piperVoiceModel: path.resolve(projectRoot, process.env.PIPER_VOICE_MODEL || 'runtime/voices/en_US-ryan-medium.onnx'),
+  piperPython: path.resolve(projectRoot, process.env.PIPER_PYTHON || 'runtime/piper-venv/Scripts/python.exe'),
+  piperVoiceModel: path.resolve(projectRoot, process.env.PIPER_VOICE || process.env.PIPER_VOICE_MODEL || 'runtime/voices/en_US-ryan-medium.onnx'),
   piperVoiceConfig: path.resolve(projectRoot, process.env.PIPER_VOICE_CONFIG || 'runtime/voices/en_US-ryan-medium.onnx.json'),
+  rhubarbExecutable: path.resolve(projectRoot, process.env.RHUBARB_PATH || 'runtime/rhubarb/rhubarb.exe'),
+  lipSyncAudioDir: path.join(projectRoot, 'data', 'lip-sync-audio'),
   piperVoices: {
     en: {
       model: path.resolve(projectRoot, process.env.PIPER_VOICE_MODEL || 'runtime/voices/en_US-ryan-medium.onnx'),

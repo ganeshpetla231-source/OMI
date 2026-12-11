@@ -11,8 +11,8 @@ export function Navbar() {
   return (
     <header className="glass-navigation border-b">
       <div className="container flex min-h-16 items-center justify-between gap-4">
-        <Link to="/" className="rounded-md text-lg font-bold tracking-tight text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-          {t('app.name')}
+        <Link to="/" aria-label={t('app.name')} className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <img src="/omi-logo.png" alt={t('app.name')} className="h-14 w-[84px] object-contain" />
         </Link>
         <nav aria-label="Main navigation" className="flex items-center gap-1">
           <Link to="/" className="hidden min-h-touch items-center rounded-lg px-3 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-slate-200 dark:hover:bg-slate-800 sm:inline-flex">

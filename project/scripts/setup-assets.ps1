@@ -51,21 +51,43 @@ function Download-VerifiedFile(
       Write-Host "Verified existing file: $Destination"
       return
     }
-    throw "Existing file failed size/hash verification: $Destination"
+    Write-Warning "Existing file failed size/hash verification; replacing it: $Destination"
+    Remove-Item -LiteralPath $Destination -Force
   }
 
-  Write-Host "Downloading $Url"
-  & curl.exe --fail --location --retry 3 --output $Destination $Url
-  if ($LASTEXITCODE -ne 0) {
-    throw "Download failed ($LASTEXITCODE): $Url"
-  }
+  $downloadPath = "$Destination.download"
+  for ($attempt = 1; $attempt -le 2; $attempt++) {
+    if (Test-Path -LiteralPath $downloadPath) {
+      Remove-Item -LiteralPath $downloadPath -Force
+    }
 
-  $downloaded = Get-Item -LiteralPath $Destination
-  $downloadedHash = (Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash.ToLowerInvariant()
-  if ($downloaded.Length -ne $ExpectedLength -or $downloadedHash -ne $ExpectedSha256.ToLowerInvariant()) {
-    throw "Downloaded file failed size/hash verification: $Destination"
+    Write-Host "Downloading $Url (attempt $attempt of 2)"
+    & curl.exe --fail --location --retry 3 --output $downloadPath $Url
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $downloadPath)) {
+      if (Test-Path -LiteralPath $downloadPath) {
+        Remove-Item -LiteralPath $downloadPath -Force
+      }
+      if ($attempt -eq 2) {
+        throw "Download failed after 2 attempts ($LASTEXITCODE): $Url"
+      }
+      Write-Warning 'Download failed; retrying once.'
+      continue
+    }
+
+    $downloaded = Get-Item -LiteralPath $downloadPath
+    $downloadedHash = (Get-FileHash -LiteralPath $downloadPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($downloaded.Length -eq $ExpectedLength -and $downloadedHash -eq $ExpectedSha256.ToLowerInvariant()) {
+      Move-Item -LiteralPath $downloadPath -Destination $Destination -Force
+      Write-Host "Verified download: $Destination ($($downloaded.Length) bytes)"
+      return
+    }
+
+    Remove-Item -LiteralPath $downloadPath -Force
+    if ($attempt -eq 2) {
+      throw "Downloaded file failed size/hash verification after 2 attempts: $Destination"
+    }
+    Write-Warning "Downloaded file failed size/hash verification; retrying once: $Destination"
   }
-  Write-Host "Verified download: $Destination ($($downloaded.Length) bytes)"
 }
 
 $runtime = Join-Path $projectRoot 'runtime'
@@ -111,7 +133,7 @@ Download-VerifiedFile `
   (Get-Setting 'PIPER_VOICE_URL') `
   $voiceModel `
   (Get-Setting 'PIPER_VOICE_SHA256') `
-  63531379
+  63221984
 
 $voiceConfig = Join-Path $projectRoot (Get-Setting 'PIPER_VOICE_CONFIG')
 if (-not (Test-Path -LiteralPath $voiceConfig)) {
@@ -131,6 +153,7 @@ if ($LASTEXITCODE -ne 0) {
 foreach ($voice in @(
   @{
     Language = 'Telugu'
+    ModelLength = 63516050
     UrlSetting = 'PIPER_TELUGU_VOICE_URL'
     HashSetting = 'PIPER_TELUGU_VOICE_SHA256'
     ModelSetting = 'PIPER_TELUGU_VOICE_MODEL'
@@ -139,6 +162,7 @@ foreach ($voice in @(
   },
   @{
     Language = 'Hindi'
+    ModelLength = 63221984
     UrlSetting = 'PIPER_HINDI_VOICE_URL'
     HashSetting = 'PIPER_HINDI_VOICE_SHA256'
     ModelSetting = 'PIPER_HINDI_VOICE_MODEL'
@@ -147,7 +171,7 @@ foreach ($voice in @(
   }
 )) {
   $voiceModel = Join-Path $projectRoot (Get-Setting $voice.ModelSetting)
-  Download-VerifiedFile (Get-Setting $voice.UrlSetting) $voiceModel (Get-Setting $voice.HashSetting) 63221984
+  Download-VerifiedFile (Get-Setting $voice.UrlSetting) $voiceModel (Get-Setting $voice.HashSetting) $voice.ModelLength
   $voiceConfig = Join-Path $projectRoot (Get-Setting $voice.ConfigSetting)
   if (-not (Test-Path -LiteralPath $voiceConfig)) {
     & curl.exe --fail --location --retry 3 --output $voiceConfig (Get-Setting $voice.ConfigUrlSetting)

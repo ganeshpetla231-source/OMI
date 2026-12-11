@@ -910,6 +910,71 @@ textarea {
   animation: interviewer-mouth-cycle 180ms ease-in-out infinite alternate;
 }
 
+.omi-avatar-canvas {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  overflow: hidden;
+  place-items: center;
+  pointer-events: none;
+}
+
+.omi-avatar-art {
+  position: relative;
+  height: 100%;
+  width: auto;
+  max-height: 100%;
+  max-width: 100%;
+  aspect-ratio: 768 / 877;
+  transform-origin: center 72%;
+  animation: omi-avatar-breathe 4s ease-in-out infinite;
+}
+
+.omi-avatar-base,
+.omi-avatar-mouth,
+.omi-avatar-blink {
+  position: absolute;
+  display: block;
+  user-select: none;
+}
+
+.omi-avatar-base {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.omi-avatar-mouth,
+.omi-avatar-blink {
+  object-fit: contain;
+}
+
+.omi-avatar-mouth {
+  z-index: 1;
+}
+
+.omi-avatar-blink {
+  z-index: 2;
+}
+
+@keyframes omi-avatar-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+
+  50% {
+    transform: translateY(-2px) scale(1.008);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .omi-avatar-art {
+    animation: none;
+  }
+}
+
 .omi-glass-showcase {
   isolation: isolate;
   overflow: hidden;
@@ -1290,9 +1355,6 @@ textarea {
   color: #ffffff;
 }
 
-.dark .home-page .home-page__welcome {
-  color: #e0e7ff;
-}
 
 .home-page .home-page__photo-effect {
   opacity: 0.22;

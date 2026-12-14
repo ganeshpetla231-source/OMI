@@ -11,7 +11,9 @@ const createInterviewValidation = [
   body("style").optional().isIn(CONSTANTS.INTERVIEW_STYLES).withMessage("Invalid interview style"),
   body("skills").optional().isArray({ max: 30 }).withMessage("Skills must be an array"),
   body("preferredQuestionId").optional().isMongoId().withMessage("Invalid preferredQuestionId"),
-  body("clientId").optional().trim().isLength({ min: 1, max: 200 }).withMessage("Invalid clientId")
+  body("clientId").optional().trim().isLength({ min: 1, max: 200 }).withMessage("Invalid clientId"),
+  body("questions").optional().isArray({ min: 1, max: 100 }).withMessage("Questions must be an array of up to 100 items"),
+  body("questions.*.text").if(body("questions").exists()).isString().trim().isLength({ min: 1, max: 5000 }).withMessage("Each question needs text")
 ];
 
 const nextQuestionValidation = [

@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from './client';
 import { answersApi } from './answersApi';
-import { getInterviewSnapshot, getLocalAnswer, saveLocalAnswer } from '../offline/localInterviewStore';
+import { mockAnswersApi } from '../mock/answersApi';
+import {
+  getInterviewSnapshot,
+  getLocalAnswer,
+  listLocalAnswers,
+  saveLocalAnswer,
+} from '../offline/localInterviewStore';
 import { enqueueSyncOperation } from '../offline/syncQueue';
 
 vi.mock('./client', () => ({
@@ -84,6 +90,48 @@ describe('answersApi', () => {
       localId: 'remote-1',
       answers: [expect.objectContaining({ answerText: payload.answerText, evaluation: expect.any(Object) })],
     }), expect.objectContaining({ localId: 'remote-1' }));
+  });
+
+  it('submits answers locally and queues them until a local interview is synced', async () => {
+    const answer = { questionIndex: 0, answerText: 'A complete answer', status: 'answered' };
+    mockAnswersApi.submit.mockResolvedValue({ answer, offline: true });
+
+    await expect(answersApi.submit('local_interview-1', {
+      questionId: 'question-1',
+      questionIndex: 0,
+      answerText: answer.answerText,
+      status: answer.status,
+    })).resolves.toMatchObject({ answer, queued: true });
+
+    expect(mockAnswersApi.submit).toHaveBeenCalledWith('local_interview-1', expect.objectContaining({
+      answerText: answer.answerText,
+      status: answer.status,
+    }));
+    expect(apiClient.post).not.toHaveBeenCalled();
+    expect(enqueueSyncOperation).toHaveBeenCalledWith('answers.submit', expect.objectContaining({
+      localId: 'local_interview-1',
+      answers: [expect.objectContaining({
+        ...answer,
+        questionSnapshot: expect.objectContaining({ questionId: 'question-1' }),
+      })],
+    }), expect.any(Object));
+  });
+
+  it('uses local answers for an unsynchronized interview instead of calling the server', async () => {
+    listLocalAnswers.mockResolvedValue([{ questionIndex: 0, answerText: 'Saved locally' }]);
+    mockAnswersApi.evaluate.mockResolvedValue({ totalScore: 0, offline: true });
+
+    await expect(answersApi.list('local_interview-1')).resolves.toMatchObject({
+      items: [{ answerText: 'Saved locally' }],
+      offline: true,
+    });
+    await expect(answersApi.evaluate('local_interview-1')).resolves.toMatchObject({
+      totalScore: 0,
+      offline: true,
+    });
+
+    expect(apiClient.get).not.toHaveBeenCalled();
+    expect(apiClient.post).not.toHaveBeenCalled();
   });
 
   it('does not queue server validation failures as offline submissions', async () => {

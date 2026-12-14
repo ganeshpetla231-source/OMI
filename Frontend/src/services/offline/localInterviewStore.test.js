@@ -108,6 +108,32 @@ describe('local interview store', () => {
 
   });
 
+  it('varies general interview questions after the matching bank is exhausted', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Local question service is unavailable.')));
+    const store = await import('./localInterviewStore');
+    const interview = await store.createLocalInterview({
+      category: 'general',
+      jobRole: 'Any role',
+      difficulty: 'beginner',
+      language: 'en',
+      source: 'bank',
+    });
+    await store.saveInterviewSnapshot({
+      interview: { ...interview, status: 'in_progress' },
+      answers: {},
+      currentIndex: 0,
+    });
+
+    let updated = interview;
+    for (let questionIndex = 0; questionIndex < 7; questionIndex += 1) {
+      updated = await store.appendLocalInterviewQuestion(interview.id, questionIndex);
+    }
+
+    expect(updated.questions).toHaveLength(8);
+    expect(new Set(updated.questions.map((question) => question.text)).size).toBe(8);
+    expect(updated.questions.every((question) => !/\(scenario\s+\d+\)/iu.test(question.text))).toBe(true);
+  });
+
   it('uses the selected seeded question for a one-question communication drill', async () => {
     const { mockInterviewsApi } = await import('../mock/interviewsApi');
     const interview = await mockInterviewsApi.create({

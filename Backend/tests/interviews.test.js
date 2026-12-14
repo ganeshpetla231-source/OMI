@@ -115,6 +115,36 @@ describe("Phase 4 interview lifecycle", () => {
     expect(second.body.data.id).toBe(first.body.data.id);
   });
 
+  test("creates an interview with the questions supplied by offline synchronization", async () => {
+    const { token } = await register("Offline Interview Questions");
+    const suppliedQuestions = [{
+      questionId: "local-question-1",
+      text: "Describe how you would organize a busy workday.",
+      expectedAnswer: "Prioritize tasks and communicate changes.",
+      keywords: ["prioritize", "communicate"],
+      timeLimitSeconds: 120,
+      skill: "Organization",
+      difficulty: "beginner",
+      source: "bank",
+    }];
+
+    const response = await createInterview(token, {
+      clientId: "offline-questions-client",
+      questions: suppliedQuestions,
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body.data.questions).toHaveLength(1);
+    expect(response.body.data.questions[0]).toMatchObject({
+      questionId: "local-question-1",
+      text: suppliedQuestions[0].text,
+      expectedAnswer: suppliedQuestions[0].expectedAnswer,
+      keywords: suppliedQuestions[0].keywords,
+      skill: suppliedQuestions[0].skill,
+      source: "bank",
+    });
+  });
+
   test("creates one question for every interview and accepts legacy count fields", async () => {
     const { token } = await register("One Question Communication");
     await createBankQuestion({

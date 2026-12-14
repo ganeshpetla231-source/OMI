@@ -27,7 +27,17 @@ async function createInterview(userId, setup) {
     if (existing) return { interview: existing, idempotent: true };
   }
 
-  const generated = await generateQuestions({
+  const offlineQuestions = Array.isArray(setup.questions)
+    ? setup.questions.filter((item) => item && typeof item.text === "string" && item.text.trim())
+    : [];
+  const generated = offlineQuestions.length ? { questions: offlineQuestions.map((item, index) => ({
+    ...item,
+    questionId: String(item.questionId || item.id || `offline-${index + 1}`),
+    keywords: Array.isArray(item.keywords) ? item.keywords.filter((keyword) => typeof keyword === "string") : [],
+    timeLimitSeconds: Number.isFinite(Number(item.timeLimitSeconds)) && Number(item.timeLimitSeconds) > 0
+      ? Number(item.timeLimitSeconds)
+      : undefined,
+  })) } : await generateQuestions({
     count: 1,
     category: setup.category,
     difficulty: setup.difficulty,

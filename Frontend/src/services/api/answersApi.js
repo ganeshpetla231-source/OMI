@@ -29,17 +29,33 @@ function useLocalSource() {
   return isGuest() || isOffline() || isMockMode();
 }
 
+function isLocalInterview(interviewId) {
+  return typeof interviewId === 'string'
+    && (interviewId.startsWith('local_') || interviewId.startsWith('mock_'));
+}
+
 function shouldFallback(error) {
   return error?.code === 'NETWORK_ERROR' || error?.status >= 500;
+}
+
+function assertSynced(remoteInterviewId) {
+  if (!String(remoteInterviewId || '').startsWith('local_')) return;
+  const error = new Error('This interview has not been synchronized with the server yet.');
+  error.code = 'NETWORK_ERROR';
+  throw error;
 }
 
 async function queueAnswer(interviewId, answer) {
   if (isGuest() || isMockMode()) return;
   const snapshot = await getInterviewSnapshot(interviewId);
   const clientId = snapshot?.interview?.clientId;
+  const questionSnapshot = snapshot?.interview?.questions?.[Number(answer.questionIndex)];
   await enqueueSyncOperation('answers.submit', {
     localId: interviewId,
-    answers: [answer],
+    answers: [{
+      ...answer,
+      ...(questionSnapshot ? { questionSnapshot } : {}),
+    }],
   }, {
     localId: interviewId,
     clientId,
@@ -79,7 +95,17 @@ export const answersApi = {
       return result;
     }
 
-    const remoteInterviewId = await getInterviewIdMapping(interviewId) || interviewId;
+    const mappedInterviewId = await getInterviewIdMapping(interviewId);
+    if (!mappedInterviewId && isLocalInterview(interviewId)) {
+      const result = await mockAnswersApi.submit(interviewId, payload);
+      if (interviewId.startsWith('local_')) {
+        await queueAnswer(interviewId, result.answer);
+        return { ...result, queued: true };
+      }
+      return result;
+    }
+
+    const remoteInterviewId = mappedInterviewId || interviewId;
     const answers = await listLocalAnswers(interviewId);
     const previous = answers.find((answer) => answer.questionIndex === Number(payload.questionIndex));
     const localAnswer = await saveLocalAnswer(interviewId, {
@@ -92,6 +118,7 @@ export const answersApi = {
     });
 
     try {
+      assertSynced(remoteInterviewId);
       const response = await apiClient.post(
         `/interviews/${encodeURIComponent(remoteInterviewId)}/answers`,
         answerInput(payload),
@@ -131,6 +158,7 @@ export const answersApi = {
     if (useLocalSource()) return mockAnswersApi.list(interviewId);
     const remoteInterviewId = await getInterviewIdMapping(interviewId) || interviewId;
     try {
+      assertSynced(remoteInterviewId);
       const response = await apiClient.get(`/interviews/${encodeURIComponent(remoteInterviewId)}/answers`);
       const result = answersFrom(response);
       const items = await Promise.all(result.items.map((answer) => saveLocalAnswer(interviewId, {
@@ -179,6 +207,7 @@ export const answersApi = {
     if (useLocalSource()) return mockAnswersApi.evaluate(interviewId);
     const remoteInterviewId = await getInterviewIdMapping(interviewId) || interviewId;
     try {
+      assertSynced(remoteInterviewId);
       const response = await apiClient.post(`/interviews/${encodeURIComponent(remoteInterviewId)}/evaluate`);
       return { ...(response.data || {}), offline: false };
     } catch (error) {

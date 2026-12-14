@@ -2,14 +2,25 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { Suspense } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HomeRoute, resetAppOpeningForTests } from './AppRoutes';
+import { HomeRoute, preloadAuthenticatedFeatures, resetAppOpeningForTests } from './AppRoutes';
 
 const mocks = vi.hoisted(() => ({
-  auth: { isAuthenticated: false }
+  auth: { isAuthenticated: false },
+  questionsApi: {
+    initialize: vi.fn().mockResolvedValue(undefined),
+    getCategories: vi.fn().mockResolvedValue({ items: [] }),
+    getRoles: vi.fn().mockResolvedValue({ items: [] }),
+    getSkills: vi.fn().mockResolvedValue({ items: [] }),
+    list: vi.fn().mockResolvedValue({ items: [] }),
+  },
 }));
 
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => mocks.auth
+}));
+
+vi.mock('../services/api/questionsApi', () => ({
+  questionsApi: mocks.questionsApi
 }));
 
 vi.mock('../layouts/PublicLayout', () => ({
@@ -98,5 +109,29 @@ describe('HomeRoute', () => {
 
     expect(screen.queryByRole('button', { name: 'Finish intro' })).not.toBeInTheDocument();
     expect(await screen.findByText('Public homepage')).toBeInTheDocument();
+  });
+});
+
+describe('authenticated feature preloading', () => {
+  it('does not preload protected features before authentication', async () => {
+    await expect(preloadAuthenticatedFeatures(false)).resolves.toEqual([]);
+  });
+
+  it('preloads mock interview, communication practice, and question bank pages after authentication', async () => {
+    const pages = await preloadAuthenticatedFeatures(true);
+
+    expect(pages).toHaveLength(3);
+    expect(pages.every((page) => typeof page.default === 'function')).toBe(true);
+    expect(mocks.questionsApi.initialize).toHaveBeenCalledOnce();
+    expect(mocks.questionsApi.getCategories).toHaveBeenCalledOnce();
+    expect(mocks.questionsApi.getRoles).toHaveBeenCalledWith({ category: 'general' });
+    expect(mocks.questionsApi.getSkills).toHaveBeenCalledWith({ category: 'general' });
+    expect(mocks.questionsApi.list).toHaveBeenCalledWith({ page: 1, limit: 8 });
+    expect(mocks.questionsApi.list).toHaveBeenCalledWith({
+      category: 'communication',
+      language: 'en',
+      page: 1,
+      limit: 100,
+    });
   });
 });

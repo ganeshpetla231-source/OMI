@@ -1407,6 +1407,54 @@ textarea {
     linear-gradient(135deg, #090b12, #15141d 52%, #08090e);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .home-page .omi-home-hero-animation {
+    transform-origin: 50% 24%;
+    animation: omi-home-gallery-flight 14.5s linear both;
+  }
+}
+
+@keyframes omi-home-gallery-flight {
+  0% {
+    filter: blur(1.5px);
+    transform: perspective(1360px) rotateX(52deg) translate3d(0, 34px, -140px) scale(0.84);
+  }
+
+  8.6% {
+    filter: blur(1px);
+    transform: perspective(1360px) rotateX(44deg) translate3d(0, 24px, -100px) scale(0.88);
+  }
+
+  11% {
+    filter: blur(0);
+    transform: perspective(1360px) rotateX(32deg) translate3d(0, 14px, -60px) scale(0.92);
+  }
+
+  50% {
+    transform: perspective(1360px) rotateX(8deg) translate3d(0, 2px, 0) scale(0.98);
+  }
+
+  56.5% {
+    transform: perspective(1360px) rotateX(0) translate3d(0, 0, 0) scale(1);
+  }
+
+  63.8% {
+    transform: perspective(1360px) rotateX(0) translate3d(0, -8px, 0) scale(0.92);
+  }
+
+  65.3% {
+    transform: perspective(1360px) rotateX(0) translate3d(0, -8px, 0) scale(0.9);
+  }
+
+  68.8% {
+    transform: perspective(1360px) rotateX(0) translate3d(0, 0, 0) scale(1.02);
+  }
+
+  100% {
+    transform: perspective(1360px) rotateX(0) translate3d(0, 0, 0) scale(1.04);
+  }
+}
+
 .omi-home-hero-animation::before,
 .omi-home-hero-animation::after {
   position: absolute;

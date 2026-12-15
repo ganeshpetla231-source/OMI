@@ -302,6 +302,8 @@ test('streamed doubt responses include relevant selected PDF context and prior q
   }, response);
 
   assert.equal(response.statusCode, 200);
+  assert.match(prompt, /original anime-style AI mentor/u);
+  assert.match(prompt, /explains ideas clearly with simple examples/u);
   assert.match(prompt, /Current mode: doubt/u);
   assert.match(prompt, /What is an idempotent API/u);
   assert.match(prompt, /study-notes\.pdf, page 4/u);

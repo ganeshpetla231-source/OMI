@@ -17,6 +17,10 @@ async function start() {
   server.timeout = 0;
 }
 
+app.get("/", (req, res) => {
+    res.status(200).send("OMI Backend is running!");
+});
+
 async function shutdown(signal) {
   logger.info(`${signal} received, shutting down`);
   await cloudinarySyncService.stop();

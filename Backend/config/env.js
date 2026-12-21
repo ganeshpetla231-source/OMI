@@ -6,7 +6,9 @@ const defaultClientUrls = [
   "http://localhost:5173",
   "http://localhost:5174",
   "http://127.0.0.1:5173",
-  "http://127.0.0.1:5174"
+  "http://127.0.0.1:5174",
+  // The OMI Android app (Capacitor WebView origin).
+  "https://localhost"
 ];
 
 // OMI keeps all server data in the cloud database (MongoDB Atlas). A database on this computer is
@@ -47,10 +49,13 @@ if (!["localhost", "127.0.0.1", "[::1]"].includes(ollamaUrl.hostname)) {
   throw new Error("OLLAMA_BASE_URL must point to a local Ollama server");
 }
 
-const host = process.env.HOST || "127.0.0.1";
+// Hosting platforms (Render sets RENDER=true) route traffic to the container, so listen on all interfaces.
+const onHostingPlatform = process.env.RENDER === "true";
+const host = process.env.HOST || (onHostingPlatform ? "0.0.0.0" : "127.0.0.1");
 if (
   !["localhost", "127.0.0.1", "::1"].includes(host.toLowerCase())
   && process.env.ALLOW_LAN_ACCESS !== "true"
+  && !onHostingPlatform
 ) {
   throw new Error("HOST must be a loopback address unless ALLOW_LAN_ACCESS=true");
 }

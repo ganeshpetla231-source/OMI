@@ -1,0 +1,15 @@
+node_modules/
+dist/
+android/app/src/main/assets/models/
+android/app/src/main/assets/speech/
+android/app/src/main/jniLibs/
+android/app/.cxx/
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+*.keystore
+!debug.keystore
+test-results/
+native-deps/
+release/

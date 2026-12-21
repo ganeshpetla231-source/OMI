@@ -1,7 +1,6 @@
 const fs = require("fs/promises");
 const path = require("path");
 const mongoose = require("mongoose");
-const { recordDeletions } = require("./syncTombstones");
 const cloudinarySyncService = require("./cloudinarySyncService");
 
 const DATA_COLLECTIONS = [
@@ -52,11 +51,6 @@ async function deleteAllUserData(userId, { keepUser = false, keepSettings = fals
     const interviewIds = interviews.map((item) => item._id);
     for (const name of ["Answer", "Report", "Evaluation"]) {
       if (!mongoose.models[name]) continue;
-      const related = await mongoose.models[name].find({
-        user: userId,
-        interview: { $in: interviewIds }
-      }).select("_id");
-      await recordDeletions(userId, name, related);
       const result = await mongoose.models[name].deleteMany({
         user: userId,
         interview: { $in: interviewIds }
@@ -77,8 +71,6 @@ async function deleteAllUserData(userId, { keepUser = false, keepSettings = fals
         });
       }
     }
-    const records = await model.find({ user: userId }).select("_id");
-    await recordDeletions(userId, name, records);
     const result = await model.deleteMany({ user: userId });
     counts[name] = (counts[name] || 0) + (result.deletedCount || 0);
   }
@@ -86,8 +78,6 @@ async function deleteAllUserData(userId, { keepUser = false, keepSettings = fals
   if (!keepSettings) {
     const Settings = mongoose.models.Settings;
     if (Settings) {
-      const settings = await Settings.find({ user: userId }).select("_id");
-      await recordDeletions(userId, "Settings", settings);
       const result = await Settings.deleteOne({ user: userId });
       counts.Settings = result.deletedCount || 0;
     }
@@ -98,7 +88,6 @@ async function deleteAllUserData(userId, { keepUser = false, keepSettings = fals
   if (!keepUser) {
     const User = mongoose.models.User;
     if (User) {
-      await recordDeletions(userId, "User", [userId]);
       const result = await User.deleteOne({ _id: userId });
       counts.User = result.deletedCount || 0;
     }

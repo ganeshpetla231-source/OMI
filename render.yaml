@@ -2,6 +2,7 @@ services:
   - type: web
     name: omi-api
     runtime: node
+    plan: free
     buildCommand: npm --prefix Backend ci
     startCommand: npm --prefix Backend start
     healthCheckPath: /api/health/database
@@ -12,8 +13,6 @@ services:
         value: 0.0.0.0
       - key: ALLOW_LAN_ACCESS
         value: "true"
-      - key: MONGODB_ALLOW_REMOTE
-        value: "true"
       - key: MONGODB_URI
         sync: false
       - key: JWT_SECRET
@@ -23,7 +22,10 @@ services:
       - key: CLIENT_URL
         value: https://omi-frontend.onrender.com
       - key: CLIENT_URLS
-        value: https://omi-frontend.onrender.com
+        # https://localhost is the OMI Android app's WebView origin (Capacitor).
+        value: https://omi-frontend.onrender.com,https://localhost
+      - key: MOBILE_JWT_EXPIRES_IN
+        value: 3650d
       - key: MAX_FILE_SIZE_MB
         value: "500"
       - key: CLOUDINARY_CLOUD_NAME

@@ -40,7 +40,7 @@
     "testEnvironment": "node",
     "clearMocks": true,
     "setupFiles": [
-      "<rootDir>/tests/disableAtlasSync.cjs",
+      "<rootDir>/tests/isolateCloud.cjs",
       "<rootDir>/../scripts/offlineNetworkGuard.cjs"
     ]
   }

@@ -1,0 +1,35 @@
+/* Phone styling for the embedded Offline PDF Coach (runs in its own frame). */
+html.omi-android *,
+html.omi-android *::before,
+html.omi-android *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.omi-android .upload-card,
+html.omi-android .library,
+html.omi-android .qa-card,
+html.omi-android .interview-card {
+  background:
+    linear-gradient(140deg, rgb(255 255 255 / 55%), transparent 50%),
+    linear-gradient(rgb(255 248 242 / 94%), rgb(250 244 255 / 94%));
+  border-color: rgb(117 87 232 / 14%);
+}
+
+html.omi-android[data-theme='dark'] .upload-card,
+html.omi-android[data-theme='dark'] .library,
+html.omi-android[data-theme='dark'] .qa-card,
+html.omi-android[data-theme='dark'] .interview-card,
+html.omi-android.dark .upload-card,
+html.omi-android.dark .library,
+html.omi-android.dark .qa-card,
+html.omi-android.dark .interview-card {
+  background: linear-gradient(rgb(17 20 35 / 96%), rgb(20 18 38 / 96%));
+  border-color: rgb(255 255 255 / 9%);
+}
+
+html.omi-android input,
+html.omi-android select,
+html.omi-android textarea {
+  font-size: 16px;
+}

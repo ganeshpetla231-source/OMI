@@ -14,6 +14,7 @@ import {
 const MAX_ATTEMPTS = 5;
 const MAX_BACKOFF_MS = 60 * 60 * 1000;
 const TYPE_ORDER = {
+  'resumes.upload': -1,
   'interview.create': 0,
   'interview.start': 1,
   'interview.update': 2,
@@ -168,8 +169,15 @@ async function send(entry) {
           source: question.source,
         }))
       : [];
+    const createInput = interviewCreateInput(interview);
+    if (String(createInput.resumeId || '').startsWith('local_resume_')) {
+      // A resume saved offline gets its server ID once it has been uploaded.
+      const mapping = await getRecord('settings', `resume-map:${createInput.resumeId}`);
+      if (mapping?.serverId) createInput.resumeId = mapping.serverId;
+      else delete createInput.resumeId;
+    }
     const response = await apiClient.post('/interviews', {
-      ...interviewCreateInput(interview),
+      ...createInput,
       ...(questions.length ? { questions } : {}),
       clientId: entry.clientId || interview.clientId,
     });
@@ -243,6 +251,27 @@ async function send(entry) {
   if (entry.type === 'notes.remove') {
     await apiClient.delete(`/notes/${encodeURIComponent(interviewId)}`);
     return {};
+  }
+  if (entry.type === 'resumes.upload') {
+    // A resume uploaded while offline (Android app): send the saved file, then keep the server copy.
+    const stored = await getRecord('settings', `resume-file:${entry.localId}`);
+    if (!stored?.bytes && !stored?.file) return {};
+    const file = stored.bytes
+      ? new Blob([stored.bytes], { type: stored.type || 'application/octet-stream' })
+      : stored.file;
+    const form = new FormData();
+    form.append('resume', file, stored.name || 'resume');
+    const response = await apiClient.post('/resumes', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 0,
+    });
+    const resume = response.data?.resume || response.data?.item || response.data;
+    if (!resume?.id) throw new Error('The server did not return the synchronized resume ID.');
+    await putRecord('settings', { key: `resume-map:${entry.localId}`, serverId: resume.id });
+    await putRecord('resumes', resume);
+    await deleteRecord('resumes', entry.localId);
+    await deleteRecord('settings', `resume-file:${entry.localId}`);
+    return { resume };
   }
   if (entry.type === 'resumes.remove') {
     try {

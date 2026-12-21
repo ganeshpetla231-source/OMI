@@ -1,0 +1,42 @@
+{
+  "name": "omi-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "OMI Android app: the full OMI web app with an on-device AI runtime that works without internet.",
+  "scripts": {
+    "build": "vite build --config vite.mobile.config.js && node scripts/finalize-web.js",
+    "assets": "node scripts/prepare-native-assets.js",
+    "sync": "npm run build && npx cap sync android",
+    "apk:debug": "npm run assets && npm run sync && node scripts/gradle.js assembleDebug",
+    "apk:release": "npm run assets && npm run sync && node scripts/gradle.js assembleRelease",
+    "test": "vitest run --config vite.mobile.config.js",
+    "test:browser": "npm run build && node scripts/browser-test.js",
+    "test:device": "node scripts/device-test.js",
+    "build:devicetest": "vite build --config vite.mobile.config.js --mode devicetest && node scripts/finalize-web.js",
+    "test:sync": "npm run build:devicetest && node scripts/background-sync-test.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/network": "^9.0.2",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2",
+    "buffer": "^6.0.3",
+    "core-js": "^3.52.0",
+    "mammoth": "^1.13.0",
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^25.0.1",
+    "sharp": "^0.33.5",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  }
+}

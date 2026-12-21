@@ -5,7 +5,6 @@ const Resume = require("../models/Resume");
 const { parseResume } = require("./resumeParser");
 const ApiError = require("../utils/ApiError");
 const { parsePagination, buildPagination } = require("../utils/pagination");
-const { recordDeletions } = require("./syncTombstones");
 const cloudinarySyncService = require("./cloudinarySyncService");
 
 async function uploadResume(userId, file) {
@@ -51,7 +50,6 @@ async function deleteResume(userId, id) {
     .select("+cloudinaryPublicId +cloudinaryResourceType");
   if (!resume) throw new ApiError(404, "Resume not found");
 
-  await recordDeletions(userId, "Resume", [resume._id]);
   await cloudinarySyncService.queueDeletion({
     publicId: resume.cloudinaryPublicId,
     resourceType: resume.cloudinaryResourceType

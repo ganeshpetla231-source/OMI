@@ -48,7 +48,7 @@ services:
     staticPublishPath: ./dist
     envVars:
       - key: VITE_API_URL
-        value: https://omi-api.onrender.com/api
+        value: https://omi-api-q0qc.onrender.com/api
       - key: VITE_USE_MOCK
         value: "false"
     routes:

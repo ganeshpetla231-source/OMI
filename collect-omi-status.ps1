@@ -36,7 +36,7 @@ $report.Add(("RAM GB: {0}" -f [math]::Round($memory.TotalPhysicalMemory / 1GB, 1
 $report.Add(("C free GB: {0}" -f [math]::Round($drive.Free / 1GB, 1)))
 
 $services = @()
-$services += Get-JsonHealth -name "MongoDB API" -url "http://127.0.0.1:5000/api/health/database"
+$services += Get-JsonHealth -name "API and cloud MongoDB" -url "http://127.0.0.1:5000/api/health/database"
 $services += Get-JsonHealth -name "Offline Coach" -url "http://127.0.0.1:4174/api/health"
 $services += Get-JsonHealth -name "OMI frontend proxy" -url "http://localhost:5173/api/health"
 $services += Get-JsonHealth -name "Ollama" -url "http://127.0.0.1:11434/api/tags"
@@ -52,13 +52,6 @@ $report.Add("`n=== LISTENING PORTS ===")
 $ports = netstat -ano | Select-String ":5000|:5173|:4174|:11434"
 foreach ($port in $ports) { $report.Add($port.ToString()) }
 
-$report.Add("`n=== MONGODB SERVICE ===")
-try {
-  $mongo = Get-Service MongoDB -ErrorAction Stop
-  $report.Add(("{0}: {1}, StartType={2}" -f $mongo.Name, $mongo.Status, $mongo.StartType))
-} catch {
-  $report.Add("MongoDB service: NOT FOUND")
-}
 
 $report.Add("`n=== OLLAMA MODELS ===")
 try {

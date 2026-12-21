@@ -9,24 +9,21 @@ const defaultClientUrls = [
   "http://127.0.0.1:5174"
 ];
 
-function validateLocalMongoUri(uri) {
+// OMI keeps all server data in the cloud database (MongoDB Atlas). A database on this computer is
+// accepted only by the automated tests, which run their own in-memory MongoDB.
+function validateCloudMongoUri(uri) {
   if (!uri.startsWith("mongodb://") && !uri.startsWith("mongodb+srv://")) {
     throw new Error("MONGODB_URI must use mongodb:// or mongodb+srv://");
   }
-  if (process.env.MONGODB_ALLOW_REMOTE === "true") return;
-  if (!uri.startsWith("mongodb://")) {
-    throw new Error("MONGODB_URI must use a local mongodb:// server; set MONGODB_ALLOW_REMOTE=true for hosted MongoDB");
-  }
-  const authority = uri.slice("mongodb://".length).split(/[/?#]/u, 1)[0];
+  if (isTest) return;
+  const authority = uri.replace(/^mongodb(\+srv)?:\/\//u, "").split(/[/?#]/u, 1)[0];
   const hosts = authority.slice(authority.lastIndexOf("@") + 1).split(",");
-  const isLoopback = hosts.length > 0 && hosts.every((entry) => {
-    const host = entry.startsWith("[")
-      ? entry.slice(1, entry.indexOf("]"))
-      : entry.split(":")[0];
-    return ["localhost", "127.0.0.1", "::1"].includes(host.toLowerCase());
+  const local = hosts.some((entry) => {
+    const host = entry.startsWith("[") ? entry.slice(1, entry.indexOf("]")) : entry.split(":")[0];
+    return ["localhost", "127.0.0.1", "::1", "0.0.0.0"].includes(host.toLowerCase());
   });
-  if (!isLoopback) {
-    throw new Error("MONGODB_URI must point only to localhost, 127.0.0.1, or ::1");
+  if (local) {
+    throw new Error("MONGODB_URI must be the cloud MongoDB (Atlas) connection string, not a local database");
   }
 }
 
@@ -38,7 +35,7 @@ for (const name of required) {
 }
 
 const mongodbUri = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/omi-test";
-validateLocalMongoUri(mongodbUri);
+validateCloudMongoUri(mongodbUri);
 
 const maxFileSizeMb = Number(process.env.MAX_FILE_SIZE_MB || 500);
 if (!Number.isSafeInteger(maxFileSizeMb) || maxFileSizeMb < 500) {
@@ -64,6 +61,8 @@ const env = Object.freeze({
   mongodbUri,
   jwtSecret: process.env.JWT_SECRET || "phase-zero-test-secret-not-for-production",
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
+  // The Android app keeps its user signed in until they sign out, so its sessions last much longer.
+  mobileJwtExpiresIn: process.env.MOBILE_JWT_EXPIRES_IN || "3650d",
   clientUrl: process.env.CLIENT_URL || "http://localhost:5173",
   clientUrls: [...new Set([
     ...defaultClientUrls,
@@ -72,7 +71,6 @@ const env = Object.freeze({
   ].map((value) => value.trim()).filter(Boolean))],
   nodeEnv: process.env.NODE_ENV || "development",
   maxFileSizeMb,
-  mongodbAtlasUri: process.env.MONGODB_ATLAS_URI || "",
   cloudinary: {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME || "",
     apiKey: process.env.CLOUDINARY_API_KEY || "",

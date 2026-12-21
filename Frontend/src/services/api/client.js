@@ -3,11 +3,14 @@ import { clearAuth, TOKEN_KEY } from '../../utils/authStorage';
 import { localServiceUrl } from '../../utils/localServiceUrl';
 
 let unauthorizedHandler = null;
+// Set by the Android build (Mobile/): sessions persist until the person signs out.
+const persistentSession = import.meta.env.VITE_PERSISTENT_SESSION === 'true';
 
 export const apiClient = axios.create({
   baseURL: localServiceUrl(import.meta.env.VITE_API_URL || '/api'),
   timeout: 15_000,
-  withCredentials: true,
+  // The Android app calls the cloud cross-origin with a Bearer token, so it sends no cookies.
+  withCredentials: import.meta.env.VITE_API_WITH_CREDENTIALS !== 'false',
   headers: { 'Content-Type': 'application/json' },
 });
 
@@ -23,7 +26,9 @@ export function normalizeApiError(error) {
   const message = timedOut
     ? 'The request timed out while waiting for the local API. Your saved answer is safe; please retry.'
     : networkError
-      ? `Unable to reach the API at ${apiClient.defaults.baseURL}. Check the backend connection, CORS allowlist, and VITE_API_URL.`
+      ? persistentSession
+        ? 'You are offline. Your work is saved on this device and backs up automatically when you are online.'
+        : `Unable to reach the API at ${apiClient.defaults.baseURL}. Check the backend connection, CORS allowlist, and VITE_API_URL.`
       : body?.message || 'Something went wrong. Please try again.';
   const normalized = new Error(message);
   normalized.status = status;
@@ -65,6 +70,18 @@ apiClient.interceptors.response.use(
   },
   (error) => {
     const normalized = normalizeApiError(error);
+    if (persistentSession && normalized.status === 401 && localStorage.getItem(TOKEN_KEY) && !shouldSkipSessionRedirect(error.config)) {
+      // The Android app keeps the person signed in until they sign out. If the cloud rejects the saved
+      // session, work continues on the phone's local data (which falls back exactly as when offline)
+      // and cloud backup waits until the session is refreshed.
+      localStorage.setItem('omi_cloud_session_expired', 'true');
+      window.dispatchEvent(new CustomEvent('omi:cloud-session-expired'));
+      const paused = new Error('Cloud backup is paused until you sign in again with internet. Your work is saved on this device.');
+      paused.status = 0;
+      paused.code = 'NETWORK_ERROR';
+      paused.errors = [];
+      return Promise.reject(paused);
+    }
     if (normalized.status === 401 && !shouldSkipSessionRedirect(error.config)) {
       clearAuth();
       unauthorizedHandler?.(normalized);

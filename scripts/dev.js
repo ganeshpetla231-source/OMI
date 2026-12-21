@@ -1,7 +1,6 @@
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
-const { ensureMongoDBService } = require("./mongodb-service");
 
 const root = path.resolve(__dirname, "..");
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
@@ -36,14 +35,14 @@ function spawnCommand(command, args, options) {
 
 const services = [
   {
-    name: "OMI backend and MongoDB",
+    name: "OMI backend (cloud MongoDB Atlas)",
     url: "http://127.0.0.1:5000/api/health/database",
     ready: ({ response }) => response.ok,
     start: () => spawnCommand(npm, ["run", "dev"], {
       cwd: path.join(root, "Backend"),
       stdio: ["inherit", "pipe", "pipe"],
     }),
-    failure: "Check that the configured local MongoDB service is running and accessible.",
+    failure: "Check MONGODB_URI in Backend/.env (your MongoDB Atlas connection string) and that this computer can reach Atlas.",
   },
   {
     name: "Offline coach and local models",
@@ -251,7 +250,6 @@ process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 
 async function main() {
-  ensureMongoDBService();
   await ensureOllama();
   for (const service of services) await ensureService(service);
   console.log("\nOMI is ready: http://localhost:5173");

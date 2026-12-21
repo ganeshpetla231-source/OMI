@@ -6,7 +6,6 @@ const Skill = require("../models/Skill");
 const { generateQuestions } = require("../services/questionGenerator");
 const asyncHandler = require("../utils/asyncHandler");
 const ApiError = require("../utils/ApiError");
-const { recordDeletions } = require("../services/syncTombstones");
 const { sendSuccess, sendCreated, sendPaginated } = require("../utils/response");
 const { parsePagination, buildPagination } = require("../utils/pagination");
 
@@ -166,7 +165,6 @@ const deleteQuestion = asyncHandler(async (req, res) => {
     question.isActive = false;
     await question.save();
   } else {
-    await recordDeletions(req.user.id, "Question", [question._id]);
     await question.deleteOne();
   }
   return sendSuccess(res, 200, used ? "Question archived" : "Question deleted", null);

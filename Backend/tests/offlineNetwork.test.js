@@ -33,49 +33,42 @@ describe("offline network guard", () => {
     expect(response.code).not.toBe("OFFLINE_NETWORK_BLOCKED");
   });
 
-  test("rejects hosted databases and non-loopback binds unless LAN access is explicit", () => {
-    const remoteDatabase = spawnSync(process.execPath, ["-e", [
-      "process.env.NODE_ENV = 'test';",
+  function loadEnv(lines) {
+    return spawnSync(process.execPath, ["-e", [
       "process.env.JWT_SECRET = 'test-secret';",
-      "process.env.MONGODB_URI = 'mongodb+srv://cluster.example.test/omi';",
-      "require('./config/env');"
-    ].join(" ")], { encoding: "utf8" });
-    expect(remoteDatabase.status).not.toBe(0);
-    expect(remoteDatabase.stderr).toMatch(/local mongodb:\/\/ server/u);
-
-    const remoteBind = spawnSync(process.execPath, ["-e", [
-      "process.env.NODE_ENV = 'test';",
-      "process.env.JWT_SECRET = 'test-secret';",
-      "process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/omi';",
-      "process.env.HOST = '0.0.0.0';",
       "delete process.env.ALLOW_LAN_ACCESS;",
-      "require('./config/env');"
+      ...lines,
+      "const env = require('./config/env');",
+      "process.stdout.write(env.mongodbUri);"
     ].join(" ")], { encoding: "utf8" });
+  }
+
+  test("uses the cloud MongoDB (Atlas) as the only database", () => {
+    const cloud = loadEnv([
+      "process.env.NODE_ENV = 'production';",
+      "process.env.MONGODB_URI = 'mongodb+srv://user:pass@cluster0.example.mongodb.net/test';"
+    ]);
+    expect(cloud.status).toBe(0);
+    expect(cloud.stdout.trim().split("\n").pop()).toBe("mongodb+srv://user:pass@cluster0.example.mongodb.net/test");
+  });
+
+  test("rejects a database on this computer outside the automated tests", () => {
+    for (const uri of ["mongodb://127.0.0.1:27017/omi", "mongodb://localhost/omi", "mongodb://[::1]:27017/omi"]) {
+      const local = loadEnv(["process.env.NODE_ENV = 'production';", `process.env.MONGODB_URI = '${uri}';`]);
+      expect(local.status).not.toBe(0);
+      expect(local.stderr).toMatch(/cloud MongoDB \(Atlas\)/u);
+    }
+    const inTests = loadEnv(["process.env.NODE_ENV = 'test';", "process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/omi-test';"]);
+    expect(inTests.status).toBe(0);
+  });
+
+  test("rejects non-loopback binds unless LAN access is explicit", () => {
+    const remoteBind = loadEnv([
+      "process.env.NODE_ENV = 'test';",
+      "process.env.MONGODB_URI = 'mongodb+srv://cluster0.example.mongodb.net/test';",
+      "process.env.HOST = '0.0.0.0';"
+    ]);
     expect(remoteBind.status).not.toBe(0);
     expect(remoteBind.stderr).toMatch(/ALLOW_LAN_ACCESS=true/u);
-  });
-
-  test("accepts an optional Atlas URI without weakening the local primary URI rule", () => {
-    const optionalAtlas = spawnSync(process.execPath, ["-e", [
-      "process.env.NODE_ENV = 'test';",
-      "process.env.JWT_SECRET = 'test-secret';",
-      "process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/omi';",
-      "process.env.MONGODB_ATLAS_URI = 'not-a-valid-mongodb-uri';",
-      "const env = require('./config/env');",
-      "if (env.mongodbAtlasUri !== 'not-a-valid-mongodb-uri') process.exit(1);"
-    ].join(" ")], { encoding: "utf8" });
-    expect(optionalAtlas.status).toBe(0);
-  });
-
-  test("allows a hosted MongoDB URI only when remote access is explicitly enabled", () => {
-    const remoteDatabase = spawnSync(process.execPath, ["-e", [
-      "process.env.NODE_ENV = 'test';",
-      "process.env.JWT_SECRET = 'test-secret';",
-      "process.env.MONGODB_URI = 'mongodb+srv://cluster.example.test/omi';",
-      "process.env.MONGODB_ALLOW_REMOTE = 'true';",
-      "const env = require('./config/env');",
-      "if (env.mongodbUri !== process.env.MONGODB_URI) process.exit(1);"
-    ].join(" ")], { encoding: "utf8" });
-    expect(remoteDatabase.status).toBe(0);
   });
 });

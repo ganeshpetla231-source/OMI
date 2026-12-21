@@ -51,9 +51,9 @@ $backend = $null
 try {
   $backend = Get-LocalJson 'http://127.0.0.1:5000/api/health/database'
   $databaseReady = $backend.success -and $backend.data.database -eq 'connected'
-  Add-Check 'Main API and MongoDB' $databaseReady ("database=$($backend.data.database)")
+  Add-Check 'Main API and cloud MongoDB' $databaseReady ("database=$($backend.data.database)")
 } catch {
-  Add-Check 'Main API and MongoDB' $false $_.Exception.Message
+  Add-Check 'Main API and cloud MongoDB' $false $_.Exception.Message
 }
 
 try {

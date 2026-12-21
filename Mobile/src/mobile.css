@@ -1,0 +1,317 @@
+/* OMI Android: phone-specific styling layered over the web app's design.
+   Goals: the same look, but smooth on phone GPUs (no live background blur), sized for portrait
+   screens, and clear of the status bar / gesture bar. */
+
+/* ---- Safe areas (the app draws edge to edge under the status and navigation bars) ---- */
+html.omi-android body {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+  text-rendering: optimizeSpeed;
+}
+
+/* ---- Performance: frosted glass without re-blurring the page on every frame ---- */
+html.omi-android *,
+html.omi-android *::before,
+html.omi-android *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* The fixed photo background: no live filter (it forced a repaint while scrolling). */
+html.omi-android body::after {
+  filter: none !important;
+  will-change: auto;
+}
+
+html.omi-android .glass-panel {
+  background:
+    linear-gradient(145deg, rgb(255 255 255 / 55%), transparent 55%),
+    rgb(238 243 255 / 92%);
+  box-shadow: 0 6px 18px rgb(22 38 66 / 12%), inset 0 1px rgb(255 255 255 / 80%);
+}
+
+html.omi-android.dark .glass-panel {
+  background:
+    linear-gradient(145deg, rgb(255 255 255 / 6%), transparent 55%),
+    rgb(14 22 37 / 94%);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 30%), inset 0 1px rgb(255 255 255 / 10%);
+}
+
+html.omi-android .glass-navigation {
+  background: rgb(238 243 255 / 96%);
+  box-shadow: 0 2px 10px rgb(22 38 66 / 10%);
+}
+
+html.omi-android.dark .glass-navigation {
+  background: rgb(12 19 32 / 97%);
+}
+
+/* Cheaper shadows and transitions everywhere. */
+html.omi-android [class*='shadow-2xl'],
+html.omi-android [class*='shadow-xl'] {
+  box-shadow: 0 6px 18px rgb(22 38 66 / 14%) !important;
+}
+
+html.omi-android * {
+  transition-duration: 120ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.omi-android * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---- Phone sizing ---- */
+html.omi-android input,
+html.omi-android select,
+html.omi-android textarea {
+  font-size: 16px; /* prevents zoom-on-focus and keeps text readable */
+}
+
+html.omi-android button,
+html.omi-android a {
+  touch-action: manipulation; /* no 300 ms tap delay */
+}
+
+@media (max-width: 640px) {
+  html.omi-android h1 {
+    font-size: 1.75rem;
+    line-height: 1.2;
+  }
+
+  html.omi-android .container {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}
+
+/* ---- Compact status lines (offline / guest) ---- */
+.omi-status-line {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #4c3a8f;
+  background: #f0ebff;
+  border-bottom: 1px solid rgb(117 87 232 / 15%);
+}
+
+.dark .omi-status-line {
+  color: #d9d0ff;
+  background: #1d1838;
+  border-bottom-color: rgb(255 255 255 / 8%);
+}
+
+.omi-status-line .truncate {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.omi-status-line--guest {
+  color: #33415c;
+  background: #eef3ff;
+}
+
+.dark .omi-status-line--guest {
+  color: #c9d6f3;
+  background: #121b2e;
+}
+
+.omi-status-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+  min-height: 1.75rem;
+  padding: 0 0.6rem;
+  border-radius: 999px;
+  font-weight: 600;
+  color: #fff;
+  background: #7557e8;
+}
+
+.omi-status-action:disabled {
+  opacity: 0.6;
+}
+
+.omi-status-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  color: inherit;
+}
+
+/* ---- Opening video ---- */
+.omi-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  overflow: hidden;
+  color: #fff;
+  background: radial-gradient(ellipse at 50% 35%, #3b2a8a 0%, #160f33 55%, #07060f 100%);
+}
+
+.omi-intro__glow {
+  position: absolute;
+  width: 140vw;
+  height: 140vw;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(117 87 232 / 35%) 0%, transparent 60%);
+  pointer-events: none;
+}
+
+.omi-intro__frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 848 / 478;
+  opacity: 0;
+  transform: scale(0.98);
+  transition: opacity 400ms ease, transform 400ms ease !important;
+}
+
+.omi-intro__frame.is-ready {
+  opacity: 1;
+  transform: none;
+}
+
+/* Landscape phones and tablets: fill the screen. */
+@media (orientation: landscape) {
+  .omi-intro__frame {
+    width: auto;
+    height: 100%;
+  }
+  .omi-intro__brand {
+    display: none;
+  }
+}
+
+.omi-intro__video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 55%);
+}
+
+.omi-intro__brand {
+  position: relative;
+  margin: 0;
+  font-size: 0.8rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 70%);
+}
+
+.omi-intro__skip {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 0.9rem);
+  right: 1rem;
+  padding: 0.45rem 1rem;
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #fff;
+  background: rgb(0 0 0 / 35%);
+}
+
+.omi-intro__progress {
+  position: absolute;
+  left: 1.5rem;
+  right: 1.5rem;
+  bottom: calc(env(safe-area-inset-bottom) + 1.5rem);
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 18%);
+}
+
+.omi-intro__progress span {
+  display: block;
+  height: 100%;
+  background: #a48bff;
+  transform-origin: left center;
+  transition: transform 250ms linear !important;
+}
+
+/* ---- Logged-in pages: the sunset glass on a nearly solid base (it relied on blur before) ---- */
+html.omi-android .app-layout .glass-panel,
+html.omi-android .app-layout.app-layout--photo .glass-panel,
+html.omi-android .app-layout.app-layout--photo .neu-raised {
+  background:
+    linear-gradient(140deg, rgb(255 255 255 / 55%), transparent 50%),
+    linear-gradient(rgb(255 248 242 / 93%), rgb(250 244 255 / 93%));
+  border-color: rgb(117 87 232 / 14%);
+  box-shadow: 0 4px 14px rgb(40 30 80 / 10%);
+}
+
+html.omi-android.dark .app-layout .glass-panel,
+html.omi-android.dark .app-layout.app-layout--photo .glass-panel,
+html.omi-android.dark .app-layout.app-layout--photo .neu-raised {
+  background:
+    linear-gradient(140deg, rgb(255 255 255 / 5%), transparent 50%),
+    linear-gradient(rgb(17 20 35 / 95%), rgb(20 18 38 / 95%));
+  border-color: rgb(255 255 255 / 9%);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 30%);
+}
+
+html.omi-android .app-layout.app-layout--photo .app-topbar,
+html.omi-android .app-layout.app-layout--photo .app-sidebar {
+  background: rgb(250 247 255 / 97%);
+  border-color: rgb(117 87 232 / 12%);
+}
+
+html.omi-android.dark .app-layout.app-layout--photo .app-topbar,
+html.omi-android.dark .app-layout.app-layout--photo .app-sidebar {
+  background: rgb(14 16 30 / 98%);
+  border-color: rgb(255 255 255 / 8%);
+}
+
+/* ---- Purely decorative, never-ending animations: off on phones (they kept the GPU busy) ---- */
+html.omi-android .omi-glass-showcase__glow,
+html.omi-android .omi-glass-showcase__tile,
+html.omi-android .omi-home-hero-animation::before,
+html.omi-android .omi-home-hero-animation::after,
+html.omi-android [class*='omi-home-'][class*='frame'],
+html.omi-android [class*='omi-home-'][class*='orbit'],
+html.omi-android [class*='omi-home-'][class*='photo'],
+html.omi-android .omi-ink-card__petal,
+html.omi-android .omi-ink-card__stroke {
+  animation: none !important;
+}
+
+/* ---- The white OMI logo, tinted brand purple on light backgrounds ---- */
+html.omi-android:not(.dark) img[src='/omi-logo.png'] {
+  filter: brightness(0) saturate(100%) invert(30%) sepia(83%) saturate(2600%) hue-rotate(245deg) brightness(88%);
+}
+
+/* ---- Public header: the page already has big Sign in / Create account buttons ---- */
+@media (max-width: 640px) {
+  html.omi-android header.glass-navigation nav a[href='/login'],
+  html.omi-android header.glass-navigation nav a[href='/register'] {
+    display: none;
+  }
+}
+
+/* ---- Ask OMI AI button: smaller, and above the gesture bar ---- */
+html.omi-android .ai-interviewer-launcher {
+  transform: scale(0.86);
+  transform-origin: bottom right;
+  margin-bottom: env(safe-area-inset-bottom);
+}

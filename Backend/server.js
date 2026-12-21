@@ -2,7 +2,6 @@ const env = require("./config/env");
 const app = require("./app");
 const { connectDatabase } = require("./config/db");
 const logger = require("./utils/logger");
-const atlasSyncService = require("./services/atlasSyncService");
 const cloudinarySyncService = require("./services/cloudinarySyncService");
 
 let server;
@@ -11,7 +10,6 @@ async function start() {
   await connectDatabase(env.mongodbUri);
   server = app.listen(env.port, env.host, () => {
     logger.info(`OMI API listening on port ${env.port}`);
-    atlasSyncService.start();
     cloudinarySyncService.start();
   });
   server.requestTimeout = 60 * 60 * 1000;
@@ -21,7 +19,6 @@ async function start() {
 
 async function shutdown(signal) {
   logger.info(`${signal} received, shutting down`);
-  await atlasSyncService.stop();
   await cloudinarySyncService.stop();
   if (server) {
     await new Promise((resolve) => server.close(resolve));

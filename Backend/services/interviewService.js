@@ -3,7 +3,6 @@ const Interview = require("../models/Interview");
 const Answer = require("../models/Answer");
 const { generateQuestions } = require("./questionGenerator");
 const ApiError = require("../utils/ApiError");
-const { recordDeletions } = require("./syncTombstones");
 
 function freezeQuestions(items, style, userId) {
   return items.map((item) => ({
@@ -208,16 +207,6 @@ async function autosaveInterview(userId, id, updates) {
 
 async function deleteInterview(userId, id) {
   const interview = await findOwnedInterview(userId, id);
-  for (const name of ["Answer", "Report", "Evaluation"]) {
-    const model = mongoose.models[name];
-    if (!model) continue;
-    const related = await model.find({
-      user: userId,
-      $or: [{ interview: interview._id }, { interviewId: interview._id }]
-    }).select("_id");
-    await recordDeletions(userId, name, related);
-  }
-  await recordDeletions(userId, "Interview", [interview._id]);
   for (const name of ["Answer", "Report", "Evaluation"]) {
     if (!mongoose.models[name]) continue;
     await mongoose.models[name].deleteMany({

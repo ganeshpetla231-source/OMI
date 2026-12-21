@@ -3,17 +3,18 @@ const jwt = require("jsonwebtoken");
 const env = require("../config/env");
 const User = require("../models/User");
 const ApiError = require("../utils/ApiError");
-const atlasSyncService = require("./atlasSyncService");
 
-function createToken(user) {
+const MOBILE_CLIENTS = new Set(["android"]);
+
+function createToken(user, client) {
   return jwt.sign(
     { sub: user.id || user._id.toString(), tv: user.tokenVersion },
     env.jwtSecret,
-    { expiresIn: env.jwtExpiresIn }
+    { expiresIn: MOBILE_CLIENTS.has(client) ? env.mobileJwtExpiresIn : env.jwtExpiresIn }
   );
 }
 
-async function register({ name, email, password }) {
+async function register({ name, email, password, client }) {
   const existing = await User.findOne({ email: email.toLowerCase().trim() });
   if (existing) {
     throw new ApiError(409, "Email already registered");
@@ -27,22 +28,16 @@ async function register({ name, email, password }) {
     role: "student"
   });
 
-  return { user: user.toJSON(), token: createToken(user) };
+  return { user: user.toJSON(), token: createToken(user, client) };
 }
 
-async function login({ email, password }) {
+async function login({ email, password, client }) {
   const normalizedEmail = email.toLowerCase().trim();
-  let user = await User.findOne({ email: normalizedEmail }).select("+passwordHash");
-  if (user) {
-    if (!(await bcrypt.compare(password, user.passwordHash))) {
-      throw new ApiError(401, "Invalid email or password");
-    }
-    return { user: user.toJSON(), token: createToken(user) };
+  const user = await User.findOne({ email: normalizedEmail }).select("+passwordHash");
+  if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+    throw new ApiError(401, "Invalid email or password");
   }
-
-  user = await atlasSyncService.importAtlasAccount(normalizedEmail, password);
-  if (!user) throw new ApiError(401, "Invalid email or password");
-  return { user: user.toJSON(), token: createToken(user) };
+  return { user: user.toJSON(), token: createToken(user, client) };
 }
 
 async function logout(user) {
@@ -51,7 +46,7 @@ async function logout(user) {
   return null;
 }
 
-async function changePassword(userId, { currentPassword, newPassword }) {
+async function changePassword(userId, { currentPassword, newPassword, client }) {
   const user = await User.findById(userId).select("+passwordHash");
   if (!user) {
     throw new ApiError(401, "Session expired, please log in again");
@@ -64,7 +59,7 @@ async function changePassword(userId, { currentPassword, newPassword }) {
   user.tokenVersion += 1;
   await user.save();
 
-  return { token: createToken(user) };
+  return { token: createToken(user, client) };
 }
 
 module.exports = { register, login, logout, changePassword, createToken };

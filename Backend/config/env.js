@@ -10,8 +10,12 @@ const defaultClientUrls = [
 ];
 
 function validateLocalMongoUri(uri) {
+  if (!uri.startsWith("mongodb://") && !uri.startsWith("mongodb+srv://")) {
+    throw new Error("MONGODB_URI must use mongodb:// or mongodb+srv://");
+  }
+  if (process.env.MONGODB_ALLOW_REMOTE === "true") return;
   if (!uri.startsWith("mongodb://")) {
-    throw new Error("MONGODB_URI must use a local mongodb:// server; cloud MongoDB is not supported offline");
+    throw new Error("MONGODB_URI must use a local mongodb:// server; set MONGODB_ALLOW_REMOTE=true for hosted MongoDB");
   }
   const authority = uri.slice("mongodb://".length).split(/[/?#]/u, 1)[0];
   const hosts = authority.slice(authority.lastIndexOf("@") + 1).split(",");

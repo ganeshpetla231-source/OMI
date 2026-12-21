@@ -7,10 +7,12 @@ import {
   retryFailedSync,
 } from '../services/offline/syncQueue';
 import { getSyncQueue } from '../services/offline/syncQueue';
+import { getStoredToken } from '../utils/authStorage';
 import { getStorageStatus } from '../services/offline/db';
 import { getLocalSettings } from '../services/offline/profileSettings';
 import { useToast } from '../components/ui/Toast';
 import { useTranslation } from './LanguageContext';
+import { AuthContext } from './AuthContext';
 
 const OfflineContext = createContext(null);
 
@@ -26,6 +28,7 @@ export function OfflineProvider({ children }) {
   const activeSync = useRef(false);
   const toast = useToast();
   const { t } = useTranslation();
+  const authToken = useContext(AuthContext)?.token || null;
 
   const refreshQueue = useCallback(async () => {
     const [count, entries, lastSync] = await Promise.all([
@@ -79,6 +82,39 @@ export function OfflineProvider({ children }) {
     }
   }, [refreshQueue, t, toast]);
 
+  const drainQueue = useCallback(async ({ retryFailed = true } = {}) => {
+    if (activeSync.current || !navigator.onLine || !getStoredToken()) return null;
+    activeSync.current = true;
+    try {
+      const settings = await getLocalSettings();
+      if (settings.offline?.autoSync === false) return null;
+      if (!(await checkServer())) return null;
+      setSyncing(true);
+      let result = retryFailed
+        ? await retryFailedSync()
+        : await processSyncQueue({ force: true });
+      for (let pass = 0; pass < 5 && result?.synced && result.pending; pass += 1) {
+        result = await processSyncQueue({ force: true });
+      }
+      return result;
+    } catch (error) {
+      toast.error(`${t('offline.syncFailed')} ${error.message}`);
+      return null;
+    } finally {
+      activeSync.current = false;
+      setSyncing(false);
+      try {
+        await refreshQueue();
+      } catch (error) {
+        toast.error(`${t('offline.syncFailed')} ${error.message}`);
+      }
+    }
+  }, [checkServer, refreshQueue, t, toast]);
+
+  useEffect(() => {
+    if (authToken) void drainQueue();
+  }, [authToken, drainQueue]);
+
   useEffect(() => {
     let disposed = false;
     const initializeStorage = async () => {
@@ -106,12 +142,7 @@ export function OfflineProvider({ children }) {
         return;
       }
       if (!disposed && reachable && settings.offline?.autoSync !== false) {
-        try {
-          await processSyncQueue();
-          await refreshQueue();
-        } catch (error) {
-          toast.error(`${t('offline.syncFailed')} ${error.message}`);
-        }
+        await drainQueue();
       }
     };
     void startup();
@@ -135,16 +166,19 @@ export function OfflineProvider({ children }) {
     };
     const healthInterval = window.setInterval(() => { void checkServer(); }, 30_000);
     const syncInterval = window.setInterval(() => {
-      void getLocalSettings()
-        .then((settings) => settings.offline?.autoSync === false ? false : checkServer())
-        .then((reachable) => reachable && processSyncQueue())
-        .then(refreshQueue).catch((error) => {
-        toast.error(`${t('offline.syncFailed')} ${error.message}`);
-      });
+      void drainQueue({ retryFailed: false });
     }, 60_000);
+    let queueTimer = null;
+    const handleQueueChangedSync = () => {
+      window.clearTimeout(queueTimer);
+      queueTimer = window.setTimeout(() => {
+        void drainQueue({ retryFailed: false });
+      }, 1500);
+    };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     window.addEventListener('talkready:sync-queue-changed', handleQueueChanged);
+    window.addEventListener('talkready:sync-queue-changed', handleQueueChangedSync);
     window.addEventListener('talkready:storage-warning', handleStorageWarning);
     window.addEventListener('talkready:sync-complete', handleSyncComplete);
     return () => {
@@ -154,10 +188,12 @@ export function OfflineProvider({ children }) {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('talkready:sync-queue-changed', handleQueueChanged);
+      window.removeEventListener('talkready:sync-queue-changed', handleQueueChangedSync);
+      window.clearTimeout(queueTimer);
       window.removeEventListener('talkready:storage-warning', handleStorageWarning);
       window.removeEventListener('talkready:sync-complete', handleSyncComplete);
     };
-  }, [checkServer, refreshQueue, t, toast]);
+  }, [checkServer, drainQueue, refreshQueue, t, toast]);
 
   const value = useMemo(() => ({
     isOnline,

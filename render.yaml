@@ -1,0 +1,55 @@
+services:
+  - type: web
+    name: omi-api
+    runtime: node
+    buildCommand: npm --prefix Backend ci
+    startCommand: npm --prefix Backend start
+    healthCheckPath: /api/health/database
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: ALLOW_LAN_ACCESS
+        value: "true"
+      - key: MONGODB_ALLOW_REMOTE
+        value: "true"
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: CLIENT_URL
+        value: https://omi-frontend.onrender.com
+      - key: CLIENT_URLS
+        value: https://omi-frontend.onrender.com
+      - key: MAX_FILE_SIZE_MB
+        value: "500"
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+    initialDeployHook: npm --prefix Backend run seed
+
+  - type: web
+    name: omi-frontend
+    runtime: static
+    rootDir: Frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_API_URL
+        value: https://omi-api.onrender.com/api
+      - key: VITE_USE_MOCK
+        value: "false"
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

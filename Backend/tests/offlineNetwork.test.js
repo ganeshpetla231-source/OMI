@@ -66,4 +66,16 @@ describe("offline network guard", () => {
     ].join(" ")], { encoding: "utf8" });
     expect(optionalAtlas.status).toBe(0);
   });
+
+  test("allows a hosted MongoDB URI only when remote access is explicitly enabled", () => {
+    const remoteDatabase = spawnSync(process.execPath, ["-e", [
+      "process.env.NODE_ENV = 'test';",
+      "process.env.JWT_SECRET = 'test-secret';",
+      "process.env.MONGODB_URI = 'mongodb+srv://cluster.example.test/omi';",
+      "process.env.MONGODB_ALLOW_REMOTE = 'true';",
+      "const env = require('./config/env');",
+      "if (env.mongodbUri !== process.env.MONGODB_URI) process.exit(1);"
+    ].join(" ")], { encoding: "utf8" });
+    expect(remoteDatabase.status).toBe(0);
+  });
 });

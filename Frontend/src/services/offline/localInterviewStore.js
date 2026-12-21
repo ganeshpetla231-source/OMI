@@ -67,6 +67,29 @@ const COMMUNICATION_FALLBACKS = [
   'How do you make a message clear when people need different levels of detail?',
 ];
 
+const GENERAL_FALLBACKS = [
+  'Tell me about yourself and what you are looking for in your next role.',
+  'Describe a time you had to learn something new quickly. How did you do it?',
+  'Tell me about a mistake you made and what you changed afterwards.',
+  'How do you handle feedback that you disagree with?',
+  'Describe a time you worked with someone whose style was very different from yours.',
+  'What is one achievement you are proud of, and what was your role in it?',
+  'How do you keep track of deadlines when you are working on several things at once?',
+  'Tell me about a time you had to explain a difficult idea to someone new to the topic.',
+  'Describe a situation where you took initiative without being asked.',
+  'How would you handle a teammate who is not completing their share of the work?',
+  'What do you do when you are stuck on a problem and cannot find the answer?',
+  'Tell me about a goal you set for yourself and how you reached it.',
+  'Describe a time you had to make a decision with incomplete information.',
+  'How do you stay motivated when a task is repetitive or slow?',
+  'Tell me about a time you helped someone else succeed.',
+  'What would you do in your first month in this role?',
+  'Describe a time you had to change your plan because something unexpected happened.',
+  'Why should we choose you over other candidates with similar skills?',
+  'Where do you see yourself in three years, and how are you preparing for it?',
+  'What questions would you ask your manager on your first day?',
+];
+
 const QUESTION_STOP_WORDS = new Set([
   'about', 'after', 'again', 'also', 'could', 'describe', 'does', 'from', 'have', 'into',
   'more', 'should', 'that', 'their', 'them', 'there', 'these', 'they', 'this', 'what',
@@ -273,6 +296,61 @@ async function createCommunicationQuestion(interview, {
   return toQuestionSnapshot(candidate);
 }
 
+async function createVariedQuestion(interview, matchingQuestions) {
+  const askedTexts = interview.questions.map((question) => question.text);
+  const seenIds = new Set(interview.questions.map((question) => question.questionId));
+  const unused = (items) => items.filter((question) => (
+    question?.text && !seenIds.has(question.id) && !similarQuestion(question.text, askedTexts)
+  ));
+  const pick = (items) => items[Math.floor(Math.random() * items.length)];
+
+  const filterSteps = [
+    null,
+    { category: interview.category, difficulty: interview.difficulty, language: interview.language },
+    { category: interview.category, language: interview.language },
+  ];
+  for (const filters of filterSteps) {
+    const items = filters
+      ? (await listLocalQuestions({ ...filters, page: 1, limit: Number.MAX_SAFE_INTEGER })).items
+      : matchingQuestions;
+    const candidates = unused(items);
+    if (candidates.length) return toQuestionSnapshot(pick(candidates));
+  }
+
+  const topic = interview.skills?.[0] || interview.skill || interview.category || 'general';
+  let generated = null;
+  try {
+    const recent = await getRecentQuestionTexts(interview.id);
+    generated = await requestLocalCommunicationQuestion({
+      topic: String(topic).slice(0, 160),
+      difficulty: interview.difficulty || 'beginner',
+      language: interview.language || 'en',
+      askedQuestions: [...recent, ...askedTexts].map((text) => String(text).slice(0, 500)).slice(-60),
+    });
+  } catch {
+    generated = null;
+  }
+  if (generated && !similarQuestion(generated, askedTexts)) {
+    return toQuestionSnapshot({
+      ...createCommunicationRecord(generated, { ...interview, skills: [topic] }, 'ollama'),
+      id: createId('generated_'),
+      expectedAnswer: 'Explain the context, your approach, the actions you took, and the outcome.',
+      keywords: [String(topic), 'approach', 'example', 'result'],
+    });
+  }
+
+  const fallback = GENERAL_FALLBACKS.filter((text) => !similarQuestion(text, askedTexts));
+  if (fallback.length) {
+    return toQuestionSnapshot({
+      ...createCommunicationRecord(pick(fallback), { ...interview, skills: [topic] }, 'bank'),
+      id: createId('general_'),
+      expectedAnswer: 'Explain the context, your approach, the actions you took, and the outcome.',
+      keywords: ['approach', 'action', 'result'],
+    });
+  }
+  return createTemplateQuestion(interview, interview.questions.length);
+}
+
 export async function appendLocalInterviewQuestion(interviewId, afterQuestionIndex) {
   const snapshot = await getInterviewSnapshot(interviewId);
   if (!snapshot?.interview) throw new Error('Interview not found in saved interview data.');
@@ -309,14 +387,7 @@ export async function appendLocalInterviewQuestion(interviewId, afterQuestionInd
       activity: interview.activity || null,
     });
   } else {
-    const seenIds = new Set(interview.questions.map((question) => question.questionId));
-    const seenTexts = new Set(interview.questions.map((question) => question.text.trim().toLowerCase()));
-    const candidates = available.items.filter((question) => (
-      !seenIds.has(question.id) && !seenTexts.has(question.text.trim().toLowerCase())
-    ));
-    next = candidates.length
-      ? toQuestionSnapshot(candidates[Math.floor(Math.random() * candidates.length)])
-      : createTemplateQuestion(interview, interview.questions.length);
+    next = await createVariedQuestion(interview, available.items);
   }
   const updated = {
     ...interview,

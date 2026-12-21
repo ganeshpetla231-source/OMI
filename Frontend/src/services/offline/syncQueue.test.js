@@ -45,6 +45,16 @@ describe('offline sync queue', () => {
           language: 'en',
           mode: 'text',
           style: 'friendly',
+          questions: [{
+            questionId: 'q1',
+            text: 'Question one',
+            expectedAnswer: '',
+            keywords: [],
+            timeLimitSeconds: 120,
+            skill: 'Communication',
+            difficulty: 'beginner',
+            source: 'bank',
+          }],
           clientId: 'client-1',
         });
         return HttpResponse.json({ success: true, data: { interview: { id: 'server-1', status: 'draft' } } });
@@ -55,7 +65,25 @@ describe('offline sync queue', () => {
       }),
       http.post('/api/interviews/server-1/answers', async ({ request }) => {
         calls.push('answer');
-        expect(await request.json()).toEqual({ answers: [{ answerText: 'An answer' }] });
+        expect(await request.json()).toEqual({
+          offlineSync: true,
+          answers: [{
+            questionId: 'q1',
+            questionIndex: 0,
+            answerText: 'An answer',
+            status: 'answered',
+            questionSnapshot: {
+              questionId: 'q1',
+              text: 'Question one',
+              expectedAnswer: '',
+              keywords: [],
+              timeLimitSeconds: 120,
+              skill: 'Communication',
+              difficulty: 'beginner',
+              source: 'bank',
+            },
+          }],
+        });
         return HttpResponse.json({ success: true, data: { answers: [] } });
       }),
       http.post('/api/interviews/server-1/complete', () => {
@@ -81,13 +109,25 @@ describe('offline sync queue', () => {
       mode: 'text',
       style: 'friendly',
       status: 'draft',
-      questions: [{ questionId: 'q1', text: 'Question one' }],
+      questions: [{
+        questionId: 'q1',
+        text: 'Question one',
+        expectedAnswer: '',
+        keywords: [],
+        timeLimitSeconds: 120,
+        skill: 'Communication',
+        difficulty: 'beginner',
+        source: 'bank',
+      }],
     };
     await saveInterviewSnapshot({ interview: localInterview, answers: {}, currentIndex: 0 });
     const answer = await saveLocalAnswer(localInterview.id, {
       id: `${localInterview.id}-answer-0`,
+      questionId: 'q1',
       questionIndex: 0,
       answerText: 'An answer',
+      status: 'answered',
+      questionSnapshot: localInterview.questions[0],
     });
 
     await enqueueSyncOperation('interview.create', { interview: localInterview }, {
@@ -175,6 +215,30 @@ describe('offline sync queue', () => {
 
     expect(result).toMatchObject({ synced: 1, pending: 0, failed: 0 });
     expect(await getSyncQueue()).toEqual([expect.objectContaining({ status: 'synced' })]);
+  });
+
+  it('treats already-applied interview state changes as synchronized', async () => {
+    server.use(
+      http.post('/api/interviews/server-start/start', () => (
+        HttpResponse.json({ message: 'Interview is already in progress' }, { status: 400 })
+      )),
+      http.post('/api/interviews/server-pause/pause', () => (
+        HttpResponse.json({ message: 'Only an in-progress interview can be paused' }, { status: 400 })
+      )),
+      http.put('/api/interviews/server-update', () => (
+        HttpResponse.json({ message: 'Cannot update a completed interview' }, { status: 400 })
+      )),
+    );
+    await enqueueSyncOperation('interview.start', { request: {} }, { localId: 'server-start' });
+    await enqueueSyncOperation('interview.pause', { request: {} }, { localId: 'server-pause' });
+    await enqueueSyncOperation('interview.update', { updates: {} }, { localId: 'server-update' });
+
+    await expect(processSyncQueue()).resolves.toMatchObject({ synced: 3, pending: 0, failed: 0 });
+    expect(await getSyncQueue()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'interview.start', status: 'synced' }),
+      expect.objectContaining({ type: 'interview.pause', status: 'synced' }),
+      expect.objectContaining({ type: 'interview.update', status: 'synced' }),
+    ]));
   });
 
   it('syncs changes to the local OMI server when the browser has no internet', async () => {

@@ -27,6 +27,7 @@ export function OmiAvatar({
   const processedRef = useRef(new Set());
   const processingRef = useRef(false);
   const activeAudioRef = useRef(null);
+  const activeSourceRef = useRef(null);
   const abortRef = useRef(null);
   const animationRef = useRef(0);
   const contextRef = useRef(null);
@@ -34,18 +35,29 @@ export function OmiAvatar({
   callbacksRef.current = { onSpeechComplete, onSpeakingChange, onAudioError, onLevel };
   queueRef.current = speechQueue;
 
+  const getAudioContext = useCallback(() => {
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) return null;
+    if (!contextRef.current || contextRef.current.state === 'closed') {
+      contextRef.current = new AudioContextConstructor();
+    }
+    return contextRef.current;
+  }, []);
+
   const finishSegment = useCallback((audio, source, analyser, context, objectUrl, failed) => {
     if (animationRef.current) cancelAnimationFrame(animationRef.current);
     animationRef.current = 0;
-    audio.onended = null;
-    audio.onpause = null;
-    audio.onerror = null;
+    if (audio) {
+      audio.onended = null;
+      audio.onpause = null;
+      audio.onerror = null;
+    }
     if (source) source.disconnect();
     if (analyser) analyser.disconnect();
-    if (context && context.state !== 'closed') void context.close();
+    if (context && context !== contextRef.current && context.state !== 'closed') void context.close();
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     if (activeAudioRef.current === audio) activeAudioRef.current = null;
-    if (contextRef.current === context) contextRef.current = null;
+    if (activeSourceRef.current === source) activeSourceRef.current = null;
     setSpeaking(false);
     setMouthShape('X');
     callbacksRef.current.onSpeakingChange?.(false);
@@ -61,13 +73,11 @@ export function OmiAvatar({
     let source;
     let analyser;
     let context;
+    let startedAt = 0;
     try {
       const blob = await fetchInterviewerAudio(segment.audioUrl, controller.signal);
       if (generationRef.current !== generation) return;
       objectUrl = URL.createObjectURL(blob);
-      audio = new Audio(objectUrl);
-      audio.preload = 'auto';
-      activeAudioRef.current = audio;
       let failed;
       let settled = false;
       const finish = (error) => {
@@ -81,31 +91,34 @@ export function OmiAvatar({
       let resolvePlayback;
       const playbackFinished = new Promise((resolve) => { resolvePlayback = resolve; });
 
-      try {
-        const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
-        if (AudioContextConstructor) {
-          context = new AudioContextConstructor();
-          source = context.createMediaElementSource(audio);
-          analyser = context.createAnalyser();
-          analyser.fftSize = 256;
-          source.connect(analyser);
-          analyser.connect(context.destination);
-          contextRef.current = context;
-          await context.resume();
-        }
-      } catch {
-        analyser = null;
-        source = null;
-        context = null;
+      context = getAudioContext();
+      if (context) {
+        const audioBuffer = await context.decodeAudioData(await blob.arrayBuffer());
+        if (generationRef.current !== generation) return;
+        if (context.state !== 'running') await context.resume();
+        source = context.createBufferSource();
+        source.buffer = audioBuffer;
+        analyser = context.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        analyser.connect(context.destination);
+        activeSourceRef.current = source;
+        startedAt = context.currentTime;
+      } else {
+        audio = new Audio(objectUrl);
+        audio.preload = 'auto';
+        activeAudioRef.current = audio;
       }
 
       const cues = Array.isArray(segment.mouthCues) ? segment.mouthCues : [];
       const samples = analyser ? new Uint8Array(analyser.fftSize) : null;
       const animate = () => {
-        if (generationRef.current !== generation || activeAudioRef.current !== audio) return;
+        if (generationRef.current !== generation
+          || (source ? activeSourceRef.current !== source : activeAudioRef.current !== audio)) return;
+        const currentTime = source ? context.currentTime - startedAt : audio.currentTime;
         let shape = 'X';
         if (cues.length) {
-          const cue = cues.find((item) => audio.currentTime >= item.start && audio.currentTime < item.end);
+          const cue = cues.find((item) => currentTime >= item.start && currentTime < item.end);
           if (cue && MOUTH_SHAPES.includes(cue.value)) shape = cue.value;
         } else if (analyser && samples) {
           analyser.getByteTimeDomainData(samples);
@@ -117,12 +130,7 @@ export function OmiAvatar({
         animationRef.current = requestAnimationFrame(animate);
       };
 
-      audio.onended = () => finish();
-      audio.onpause = () => {
-        if (!audio.ended && audio.currentTime < audio.duration) finish();
-      };
-      audio.onerror = () => finish(new Error('The local speech audio could not be played.'));
-      audio.onplay = () => {
+      const logPlaybackStarted = () => {
         if (segment.timingRequestId) {
           const elapsed = Number.isFinite(segment.timingStartedAt)
             ? ` +${Date.now() - segment.timingStartedAt}ms`
@@ -133,11 +141,23 @@ export function OmiAvatar({
         callbacksRef.current.onSpeakingChange?.(true);
       };
       animationRef.current = requestAnimationFrame(animate);
-      try {
-        await audio.play();
-      } catch (error) {
-        failed = error;
-        finish(new Error(`The local speech audio could not start: ${error.message}`));
+      if (source) {
+        source.onended = () => finish();
+        source.start();
+        logPlaybackStarted();
+      } else {
+        audio.onended = () => finish();
+        audio.onpause = () => {
+          if (!audio.ended && audio.currentTime < audio.duration) finish();
+        };
+        audio.onerror = () => finish(new Error('The local speech audio could not be played.'));
+        audio.onplay = logPlaybackStarted;
+        try {
+          await audio.play();
+        } catch (error) {
+          failed = error;
+          finish(new Error(`The local speech audio could not start: ${error.message}`));
+        }
       }
       if (failed) return;
       await playbackFinished;
@@ -145,13 +165,14 @@ export function OmiAvatar({
       if (error.name !== 'AbortError') callbacksRef.current.onAudioError?.(error);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       if (activeAudioRef.current === audio) activeAudioRef.current = null;
+      if (activeSourceRef.current === source) activeSourceRef.current = null;
       if (abortRef.current === controller) abortRef.current = null;
       setSpeaking(false);
       setMouthShape('X');
       callbacksRef.current.onSpeakingChange?.(false);
       callbacksRef.current.onSpeechComplete?.(segment.audioUrl);
     }
-  }, [finishSegment]);
+  }, [finishSegment, getAudioContext]);
 
   const pumpQueue = useCallback(async (generation) => {
     if (processingRef.current) return;
@@ -176,6 +197,21 @@ export function OmiAvatar({
   }, [pumpQueue, speechQueue]);
 
   useEffect(() => {
+    const unlockAudio = () => {
+      const context = getAudioContext();
+      if (context?.state === 'suspended') {
+        void context.resume().catch((error) => callbacksRef.current.onAudioError?.(error));
+      }
+    };
+    window.addEventListener('pointerdown', unlockAudio, true);
+    window.addEventListener('keydown', unlockAudio, true);
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio, true);
+      window.removeEventListener('keydown', unlockAudio, true);
+    };
+  }, [getAudioContext]);
+
+  useEffect(() => {
     generationRef.current = playbackGeneration;
     processedRef.current.clear();
     abortRef.current?.abort();
@@ -184,6 +220,15 @@ export function OmiAvatar({
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
+    }
+    const source = activeSourceRef.current;
+    if (source) {
+      activeSourceRef.current = null;
+      try {
+        source.stop();
+      } catch (error) {
+        if (error.name !== 'InvalidStateError') callbacksRef.current.onAudioError?.(error);
+      }
     }
     setSpeaking(false);
     setMouthShape('X');
@@ -229,6 +274,14 @@ export function OmiAvatar({
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
+    }
+    const source = activeSourceRef.current;
+    if (source) {
+      try {
+        source.stop();
+      } catch (error) {
+        if (error.name !== 'InvalidStateError') callbacksRef.current.onAudioError?.(error);
+      }
     }
     if (animationRef.current) cancelAnimationFrame(animationRef.current);
     if (contextRef.current && contextRef.current.state !== 'closed') void contextRef.current.close();

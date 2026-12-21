@@ -41,6 +41,12 @@ function isConflict(error) {
   return error?.status === 409;
 }
 
+function alreadyApplied(entry, error) {
+  if (error?.status !== 400) return false;
+  if (!['interview.start', 'interview.pause', 'interview.update'].includes(entry.type)) return false;
+  return /already in progress|only an in-progress|completed interview/iu.test(String(error.message || ''));
+}
+
 function retryable(error) {
   return error?.code === 'NETWORK_ERROR' || error?.status >= 500 || error?.status === 408;
 }
@@ -144,9 +150,27 @@ async function send(entry) {
   }
 
   if (entry.type === 'interview.create') {
-    const interview = payload.interview || payload;
+    const queuedInterview = payload.interview || payload;
+    const latest = (await getInterviewSnapshot(entry.localId))?.interview;
+    const interview = { ...queuedInterview, ...(latest?.questions?.length ? { questions: latest.questions } : {}) };
+    const questions = Array.isArray(interview.questions)
+      ? interview.questions
+        .filter((question) => question?.text)
+        .slice(0, 100)
+        .map((question) => ({
+          questionId: String(question.questionId || question.id || ''),
+          text: question.text,
+          expectedAnswer: question.expectedAnswer || '',
+          keywords: Array.isArray(question.keywords) ? question.keywords : [],
+          timeLimitSeconds: question.timeLimitSeconds,
+          skill: question.skill,
+          difficulty: question.difficulty,
+          source: question.source,
+        }))
+      : [];
     const response = await apiClient.post('/interviews', {
       ...interviewCreateInput(interview),
+      ...(questions.length ? { questions } : {}),
       clientId: entry.clientId || interview.clientId,
     });
     const serverInterview = response.data?.interview || response.data;
@@ -174,7 +198,12 @@ async function send(entry) {
   }
   if (entry.type === 'answers.submit') {
     const response = await apiClient.post(`/interviews/${encodeURIComponent(interviewId)}/answers`, {
-      answers: (payload.answers || []).map(answerInput),
+      offlineSync: true,
+      answers: (payload.answers || []).map((answer) => ({
+        ...answerInput(answer),
+        ...(answer.questionIndex !== undefined ? { questionIndex: answer.questionIndex } : {}),
+        ...(answer.questionSnapshot ? { questionSnapshot: answer.questionSnapshot } : {}),
+      })),
     });
     return { answers: response.data?.answers || response.data?.items || [] };
   }
@@ -268,7 +297,7 @@ async function processQueue(force) {
       await putRecord('syncQueue', { ...entry, status: 'synced', syncedAt: new Date().toISOString(), lastError: null });
       synced += 1;
     } catch (error) {
-      if (isConflict(error)) {
+      if (isConflict(error) || alreadyApplied(entry, error)) {
         if (entry.type.startsWith('notes.') && entry.type !== 'notes.remove') {
           await setNoteSyncStatus(entry.localId, 'synced');
         }

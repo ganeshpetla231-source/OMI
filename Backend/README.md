@@ -18,6 +18,10 @@
 
 `MONGODB_URI=mongodb://127.0.0.1:27017/omi` is the primary database for all normal reads and writes. Keep `MONGODB_ATLAS_URI` optional and put its credentials only in the ignored `.env` file. When configured, Atlas sync runs in the background and retries after connection failures. Local data is authoritative; matching Atlas records are updated from local data. Explicit deletions are retained as sync tombstones so deleted records are not imported again.
 
+For a hosted deployment, set `MONGODB_URI` to the hosted MongoDB connection string and explicitly set `MONGODB_ALLOW_REMOTE=true`. Remote MongoDB is rejected by default so local/offline setups continue to use loopback MongoDB.
+
+The repository-root `render.yaml` defines the Render API and static frontend. It expects a MongoDB Atlas URI and Cloudinary credentials during Blueprint setup; the first successful API deploy seeds the question bank and creates an admin if `ADMIN_EMAIL` and `ADMIN_PASSWORD` are provided. The service names set the expected frontend and API URLs to `omi-frontend.onrender.com` and `omi-api.onrender.com`.
+
 Cloudinary is an optional private backup for uploaded resume files. Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in the ignored `Backend/.env`; leaving them blank does not affect local uploads or offline startup. Uploads are stored locally first, then backed up in the background as authenticated assets. Failed backups retry, and deleting a resume queues its Cloudinary copy for deletion.
 
 ## Scripts

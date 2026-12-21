@@ -150,6 +150,47 @@ describe("Phase 5 answers and evaluation", () => {
     });
   });
 
+  test("accepts queued offline answers after completion and restores their question snapshot", async () => {
+    const token = await register("Offline Answer Recovery");
+    const { interview } = await startInterview(token);
+    const questionIndex = 0;
+    const questionId = "local-question-0";
+    const questionSnapshot = {
+      questionId,
+      text: "Describe how you prioritized an unexpected task.",
+      expectedAnswer: "Explain the priority and outcome.",
+      keywords: ["priority", "outcome"],
+      timeLimitSeconds: 120,
+      skill: "Organization",
+      difficulty: interview.difficulty,
+      source: "offline",
+    };
+    await Interview.updateOne({ _id: interview._id }, { $set: { status: "completed" } });
+
+    const response = await request(app)
+      .post(`/api/interviews/${interview.id}/answers`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({
+        offlineSync: true,
+        answers: [{
+          questionId,
+          questionIndex,
+          questionSnapshot,
+          answerText: "I reviewed the deadline and impact, then communicated the revised plan.",
+          status: "answered",
+        }],
+      });
+
+    expect(response.status).toBe(201);
+    expect(response.body.data[0]).toMatchObject({ questionId, questionIndex, status: "answered" });
+    const savedInterview = await Interview.findById(interview._id);
+    expect(savedInterview.questions[questionIndex]).toMatchObject({
+      questionId,
+      text: questionSnapshot.text,
+    });
+    expect(savedInterview.totalScore).toBeGreaterThanOrEqual(0);
+  });
+
   test("bulk submission stores answers", async () => {
     const token = await register("Bulk Answer");
     const { interview } = await startInterview(token);

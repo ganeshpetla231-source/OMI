@@ -15,13 +15,41 @@ function findSnapshot(interview, questionId) {
   return interview.questions.find((question) => String(question.questionId) === String(questionId));
 }
 
-async function submitAnswer(userId, interviewId, payload) {
+async function submitAnswer(userId, interviewId, payload, { offlineSync = false } = {}) {
   const interview = await findOwnedInterview(userId, interviewId);
-  if (!["in_progress", "paused"].includes(interview.status)) {
+  if (!["in_progress", "paused"].includes(interview.status)
+    && !(offlineSync && interview.status === "completed")) {
     throw new ApiError(400, "Answers can only be submitted while an interview is in progress or paused");
   }
 
-  const snapshot = findSnapshot(interview, payload.questionId);
+  let snapshot = findSnapshot(interview, payload.questionId);
+  const questionIndex = Number(payload.questionIndex);
+  if (offlineSync && !snapshot && Number.isInteger(questionIndex) && questionIndex >= 0) {
+    const supplied = payload.questionSnapshot;
+    if (supplied && typeof supplied.text === "string" && supplied.text.trim()) {
+      const reconciled = {
+        ownerId: userId,
+        questionId: String(supplied.questionId || payload.questionId || `offline-${questionIndex + 1}`),
+        text: supplied.text.trim(),
+        expectedAnswer: supplied.expectedAnswer || "",
+        keywords: Array.isArray(supplied.keywords) ? supplied.keywords.filter((item) => typeof item === "string") : [],
+        timeLimitSeconds: Number(supplied.timeLimitSeconds) > 0
+          ? Number(supplied.timeLimitSeconds)
+          : 150,
+        skill: supplied.skill || "Problem Solving",
+        difficulty: supplied.difficulty || interview.difficulty,
+        source: supplied.source || "offline"
+      };
+      if (questionIndex <= interview.questions.length) {
+        if (questionIndex === interview.questions.length) interview.questions.push(reconciled);
+        else interview.questions[questionIndex] = reconciled;
+        await interview.save();
+        snapshot = interview.questions[questionIndex];
+      }
+    } else if (questionIndex < interview.questions.length) {
+      snapshot = interview.questions[questionIndex];
+    }
+  }
   if (!snapshot) throw new ApiError(400, "Question is not part of this interview");
 
   const skipped = payload.status === "skipped" || !payload.answerText?.trim();
@@ -32,7 +60,8 @@ async function submitAnswer(userId, interviewId, payload) {
     voiceMetrics: payload.voiceMetrics
   });
 
-  const existing = await Answer.findOne({ interview: interview._id, user: userId, questionId: payload.questionId });
+  const questionId = snapshot.questionId;
+  const existing = await Answer.findOne({ interview: interview._id, user: userId, questionId });
   if (existing) {
     existing.answerText = answerText;
     existing.status = skipped ? "skipped" : "answered";
@@ -40,7 +69,8 @@ async function submitAnswer(userId, interviewId, payload) {
     existing.timeTakenSeconds = payload.timeTakenSeconds || 0;
     existing.voiceMetrics = payload.voiceMetrics || {};
     existing.evaluation = evaluation;
-    existing.questionIndex = interview.questions.findIndex((item) => item.questionId === snapshot.questionId);
+    existing.questionId = questionId;
+    existing.questionIndex = interview.questions.findIndex((item) => item.questionId === questionId);
     await existing.save();
     return existing;
   }
@@ -48,8 +78,8 @@ async function submitAnswer(userId, interviewId, payload) {
   return Answer.create({
     interview: interview._id,
     user: userId,
-    questionId: payload.questionId,
-    questionIndex: interview.questions.findIndex((item) => item.questionId === snapshot.questionId),
+    questionId,
+    questionIndex: interview.questions.findIndex((item) => item.questionId === questionId),
     answerText,
     status: skipped ? "skipped" : "answered",
     source: payload.source || "text",
@@ -61,14 +91,19 @@ async function submitAnswer(userId, interviewId, payload) {
 }
 
 async function submitAnswers(userId, body) {
+  const offlineSync = body.offlineSync === true;
   if (Array.isArray(body.answers)) {
     const items = [];
     for (const payload of body.answers) {
-      items.push(await submitAnswer(userId, body.interviewId, payload));
+      items.push(await submitAnswer(userId, body.interviewId, payload, { offlineSync }));
+    }
+    if (offlineSync) {
+      const interview = await findOwnedInterview(userId, body.interviewId);
+      if (interview.status === "completed") await recomputeInterview(userId, body.interviewId);
     }
     return items;
   }
-  return submitAnswer(userId, body.interviewId, body);
+  return submitAnswer(userId, body.interviewId, body, { offlineSync });
 }
 
 async function listAnswers(userId, interviewId) {

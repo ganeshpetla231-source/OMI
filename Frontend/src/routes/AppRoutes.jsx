@@ -13,14 +13,38 @@ import { Button } from '../components/ui/Button';
 import { IntroScreen } from '../pages/IntroScreen';
 import { AIInterviewerProvider } from '../context/AIInterviewerContext';
 import { AIInterviewer } from '../components/interviewer/AIInterviewer';
+import { questionsApi } from '../services/api/questionsApi';
+
+const loadInterviewSetupPage = () => import('../pages/InterviewSetupPage');
+const loadPracticePage = () => import('../pages/PracticePage');
+const loadQuestionBankPage = () => import('../pages/QuestionBankPage');
+
+export function preloadAuthenticatedFeatures(isAuthenticated) {
+  if (!isAuthenticated) return Promise.resolve([]);
+  return questionsApi.initialize().then(async () => {
+    const pages = await Promise.all([
+      loadInterviewSetupPage(),
+      loadPracticePage(),
+      loadQuestionBankPage(),
+    ]);
+    await Promise.all([
+      questionsApi.getCategories(),
+      questionsApi.getRoles({ category: 'general' }),
+      questionsApi.getSkills({ category: 'general' }),
+      questionsApi.list({ page: 1, limit: 8 }),
+      questionsApi.list({ category: 'communication', language: 'en', page: 1, limit: 100 }),
+    ]);
+    return pages;
+  });
+}
 
 const HomePage = lazy(() => import('../pages/HomePage'));
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
-const PracticePage = lazy(() => import('../pages/PracticePage'));
-const QuestionBankPage = lazy(() => import('../pages/QuestionBankPage'));
+const PracticePage = lazy(loadPracticePage);
+const QuestionBankPage = lazy(loadQuestionBankPage);
 const NotesPage = lazy(() => import('../pages/NotesPage'));
 const ResumePage = lazy(() => import('../pages/ResumePage'));
-const InterviewSetupPage = lazy(() => import('../pages/InterviewSetupPage'));
+const InterviewSetupPage = lazy(loadInterviewSetupPage);
 const OfflineInterviewCoachPage = lazy(() => import('../pages/OfflineInterviewCoachPage'));
 const InterviewReadinessPage = lazy(() => import('../pages/InterviewReadinessPage'));
 const InterviewPage = lazy(() => import('../pages/InterviewPage'));
@@ -134,8 +158,15 @@ function QuestionCacheBootstrap() {
 }
 
 export function AppRoutes() {
-  const { loading, restoreError } = useAuth();
+  const { isAuthenticated, loading, restoreError } = useAuth();
   const location = useLocation();
+  useEffect(() => {
+    if (!isAuthenticated || loading || restoreError) return;
+    void preloadAuthenticatedFeatures(true).catch((error) => {
+      console.error('Unable to preload authenticated interview features.', error);
+    });
+  }, [isAuthenticated, loading, restoreError]);
+
   // The opening intro is only for an app that opens on the home page; opening another page first ends it.
   useEffect(() => {
     if (location.pathname !== ROUTES.HOME) appOpening = false;

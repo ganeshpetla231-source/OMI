@@ -9,7 +9,7 @@ let server;
 async function start() {
   await connectDatabase(env.mongodbUri);
   server = app.listen(env.port, env.host, () => {
-    logger.info(`OMI API listening on port ${env.port}`);
+    logger.info(`OMI API listening on ${env.host}:${env.port}`);
     cloudinarySyncService.start();
   });
   server.requestTimeout = 60 * 60 * 1000;
